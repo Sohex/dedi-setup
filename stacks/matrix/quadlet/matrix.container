@@ -1,0 +1,19 @@
+[Unit]
+Description=Matrix homeserver (continuwuity)
+
+[Container]
+LogDriver=journald
+Image={{ matrix_image }}
+EnvironmentFile=/srv/matrix/matrix.env
+Environment=CONTINUWUITY_CONFIG=/etc/continuwuity/continuwuity.toml
+PublishPort={{ matrix_public_bind_ip }}:{{ matrix_port }}:8008/tcp
+Volume=/srv/matrix/data:/var/lib/continuwuity:Z
+Volume=/srv/matrix/continuwuity.toml:/etc/continuwuity/continuwuity.toml:ro,Z
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-matrix.slice
+
+[Install]
+WantedBy=default.target

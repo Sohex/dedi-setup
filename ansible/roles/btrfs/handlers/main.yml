@@ -1,0 +1,10 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Mark first snapshot taken
+  ansible.builtin.file:
+    path: /run/btrfs-snap.bootstrapped
+    state: touch
+    mode: "0644"

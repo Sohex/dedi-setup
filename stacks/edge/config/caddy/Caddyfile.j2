@@ -1,0 +1,118 @@
+{
+	email {{ edge_email }}
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+(authelia_forward_auth) {
+	forward_auth authelia:9091 {
+		uri /api/authz/forward-auth
+		copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
+	}
+}
+
+(security_headers) {
+	# defer so these win over any header the proxied app sets itself.
+	header {
+		defer
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "SAMEORIGIN"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+}
+
+*.{{ public_domain }} {
+	tls {
+		dns desec {
+			token "{env.DESEC_TOKEN}"
+		}
+		propagation_delay 120s
+	}
+	import security_headers
+	log {
+		output file /var/log/caddy/access.log
+		format json
+	}
+	encode zstd gzip
+
+	@www host www.{{ public_domain }}
+	handle @www {
+		redir https://{{ public_domain }}{uri} 308
+	}
+
+	@authelia host {{ edge_authelia_domain }}
+	handle @authelia {
+		reverse_proxy authelia:9091
+	}
+
+	@jellyfin host {{ media_jellyfin_domain }}
+	handle @jellyfin {
+		reverse_proxy {{ media_public_bind_ip }}:{{ media_jellyfin_port }}
+	}
+
+	@navidrome host {{ media_navidrome_domain }}
+	handle @navidrome {
+		reverse_proxy {{ media_public_bind_ip }}:{{ media_navidrome_port }}
+	}
+
+	@matrix host {{ matrix_domain }}
+	handle @matrix {
+		reverse_proxy {{ matrix_public_bind_ip }}:{{ matrix_port }}
+	}
+
+	handle {
+		abort
+	}
+}
+
+{{ public_domain }} {
+	tls {
+		dns desec {
+			token "{env.DESEC_TOKEN}"
+		}
+		propagation_delay 120s
+	}
+	import security_headers
+	log {
+		output file /var/log/caddy-shared/futro.dev.log {
+			mode 0640
+			roll_keep 5
+			roll_keep_for 168h
+		}
+		format json
+	}
+	encode zstd gzip
+
+	handle /.well-known/matrix/server {
+		header Content-Type application/json
+		respond `{"m.server":"{{ matrix_domain }}:443"}` 200
+	}
+
+	handle /.well-known/matrix/client {
+		header Content-Type application/json
+		header Access-Control-Allow-Origin *
+		respond `{"m.homeserver":{"base_url":"https://{{ matrix_domain }}"}}` 200
+	}
+
+	handle {
+		# Fingerprinted assets + the font carry content-stable names, so cache them
+		# hard; everything else (HTML, RSS) must revalidate so push-deploys show up.
+		@immutable path *.woff2 *.css *.js
+		header @immutable {
+			defer
+			Cache-Control "public, max-age=31536000, immutable"
+		}
+		@dynamic {
+			not path *.woff2 *.css *.js
+		}
+		header @dynamic {
+			defer
+			Cache-Control "no-cache"
+		}
+
+		reverse_proxy site:{{ edge_site_port }}
+	}
+}

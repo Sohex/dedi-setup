@@ -1,0 +1,28 @@
+# Decrypted secrets / local artifacts — never commit
+*.dec
+*.decrypted
+secrets/**/*.plain.*
+*.agekey
+*.key
+key.txt
+
+# Ansible
+ansible/collections/
+*.retry
+.ansible/
+
+# Python / tooling
+.venv/
+__pycache__/
+
+# Editor / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Local tooling state (per-clone, not tracked)
+
+# Local converge-test VM image + scratch (per-machine, multi-GB; never committed).
+# converge-test.sh defaults BASE_DISK/SSH_KEY/WORKDIR here (see provisioning/test/converge-test.sh).
+/test-vm/

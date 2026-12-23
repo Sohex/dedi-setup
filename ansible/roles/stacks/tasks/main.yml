@@ -1,0 +1,310 @@
+---
+- name: "Per-stack sysctl for {{ stacks_stack.name }}"
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: "/etc/sysctl.d/80-stack-{{ stacks_stack.name }}.conf"
+    reload: true
+  loop: "{{ stacks_stack.sysctl | default({}) | dict2items }}"
+
+- name: "Create state dir for {{ stacks_stack.name }}"
+  ansible.builtin.file:
+    path: "{{ stacks_state_dir }}"
+    state: directory
+    owner: "{{ stacks_stack.user }}"
+    group: "{{ stacks_stack.user }}"
+    mode: "0750"
+
+# A state_dirs entry is either a plain string (mode 0750) or a mapping
+# {path: <rel>, mode: <octal>} to override the mode (e.g. 02770 setgid + group-writable
+# for a store shared with other members of the stack user's group).
+- name: "Create extra state dirs for {{ stacks_stack.name }}"
+  ansible.builtin.file:
+    path: "{{ stacks_state_dir }}/{{ item.path | default(item) }}"
+    state: directory
+    owner: "{{ stacks_stack.user }}"
+    group: "{{ stacks_stack.user }}"
+    mode: "{{ item.mode | default('0750') }}"
+  loop: "{{ stacks_stack.state_dirs | default([]) }}"
+  loop_control:
+    label: "{{ item.path | default(item) }}"
+
+- name: "Set nodatacow (chattr +C) on DB dirs for {{ stacks_stack.name }}" # noqa: command-instead-of-module
+  ansible.builtin.command: "chattr +C {{ stacks_state_dir }}/{{ item }}"
+  loop: "{{ stacks_stack.nodatacow_dirs | default([]) }}"
+  loop_control:
+    label: "{{ item }}"
+  register: stacks_chattr
+  changed_when: false
+  failed_when: >
+    stacks_chattr.rc != 0
+    and 'Operation not supported' not in stacks_chattr.stderr
+
+- name: "Re-own container-managed dirs to mapped subuid for {{ stacks_stack.name }}"
+  ansible.builtin.file:
+    path: "{{ stacks_state_dir }}/{{ item.path }}"
+    state: directory
+    owner: >-
+      {{ (podman_users
+      | selectattr('name', 'equalto', stacks_stack.user)
+      | first).subuid_start + item.container_uid - 1 }}
+    group: >-
+      {{ (podman_users
+      | selectattr('name', 'equalto', stacks_stack.user)
+      | first).subuid_start + item.container_gid - 1 }}
+    mode: "0750"
+  loop: "{{ stacks_stack.container_owned_dirs | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: "Create quadlet dir for {{ stacks_stack.user }}"
+  ansible.builtin.file:
+    path: "{{ stacks_quadlet_dir }}"
+    state: directory
+    owner: "{{ stacks_stack.user }}"
+    group: "{{ stacks_stack.user }}"
+    mode: "0700"
+
+- name: "Find Quadlet units for {{ stacks_stack.name }}"
+  ansible.builtin.find:
+    paths: "{{ playbook_dir }}/../../stacks/{{ stacks_stack.name }}/quadlet"
+  delegate_to: localhost
+  become: false
+  register: stacks_quadlet_files
+
+- name: "Template Quadlet units for {{ stacks_stack.name }}"
+  ansible.builtin.template:
+    src: "{{ item.path }}"
+    dest: "{{ stacks_quadlet_dir }}/{{ item.path | basename }}"
+    owner: "{{ stacks_stack.user }}"
+    group: "{{ stacks_stack.user }}"
+    mode: "0644"
+  loop: "{{ stacks_quadlet_files.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  register: stacks_units
+
+- name: "Find config templates for {{ stacks_stack.name }}"
+  ansible.builtin.find:
+    paths: "{{ playbook_dir }}/../../stacks/{{ stacks_stack.name }}/config"
+    patterns: "*.j2"
+    recurse: true
+  delegate_to: localhost
+  become: false
+  register: stacks_config_templates
+
+- name: "Create config parent dirs for {{ stacks_stack.name }}"
+  ansible.builtin.file:
+    path: >-
+      {{ stacks_state_dir }}/{{ item.path
+      | regex_replace('^.*?/stacks/' ~ stacks_stack.name ~ '/config/', '')
+      | dirname }}
+    state: directory
+    owner: "{{ stacks_stack.user }}"
+    group: "{{ stacks_stack.user }}"
+    mode: "0750"
+  loop: "{{ stacks_config_templates.files }}"
+  loop_control:
+    label: >-
+      {{ item.path
+      | regex_replace('^.*?/stacks/' ~ stacks_stack.name ~ '/config/', '')
+      | dirname }}
+
+# no_log protects stacks whose config templates interpolate secrets (e.g. cicd).
+- name: "Template config files for {{ stacks_stack.name }}"
+  ansible.builtin.template:
+    src: "{{ item.path }}"
+    dest: >-
+      {{ stacks_state_dir }}/{{ item.path
+      | regex_replace('^.*?/stacks/' ~ stacks_stack.name ~ '/config/', '')
+      | regex_replace('\.j2$', '') }}
+    owner: "{{ stacks_stack.user }}"
+    group: "{{ stacks_stack.user }}"
+    mode: "{{ stacks_stack.config_mode | default('0640') }}"
+  loop: "{{ stacks_config_templates.files }}"
+  loop_control:
+    label: >-
+      {{ item.path
+      | regex_replace('^.*?/stacks/' ~ stacks_stack.name ~ '/config/', '') }}
+  no_log: true
+  register: stacks_config
+
+- name: "Find user systemd units for {{ stacks_stack.name }}"
+  ansible.builtin.find:
+    paths: "{{ playbook_dir }}/../../stacks/{{ stacks_stack.name }}/systemd"
+    patterns: "*.j2"
+  delegate_to: localhost
+  become: false
+  register: stacks_systemd_templates
+
+- name: "Create user systemd dir for {{ stacks_stack.user }}"
+  ansible.builtin.file:
+    path: "/home/{{ stacks_stack.user }}/.config/systemd/user"
+    state: directory
+    owner: "{{ stacks_stack.user }}"
+    group: "{{ stacks_stack.user }}"
+    mode: "0700"
+  when: stacks_systemd_templates.files | length > 0
+
+- name: "Template user systemd units for {{ stacks_stack.name }}"
+  ansible.builtin.template:
+    src: "{{ item.path }}"
+    dest: "/home/{{ stacks_stack.user }}/.config/systemd/user/{{ item.path | basename | regex_replace('\\.j2$', '') }}"
+    owner: "{{ stacks_stack.user }}"
+    group: "{{ stacks_stack.user }}"
+    mode: "0644"
+  loop: "{{ stacks_systemd_templates.files }}"
+  loop_control:
+    label: "{{ item.path | basename | regex_replace('\\.j2$', '') }}"
+  register: stacks_systemd_units
+
+- name: "Render SOPS secrets for {{ stacks_stack.name }}"
+  ansible.builtin.include_tasks:
+    file: "{{ playbook_dir }}/../roles/secrets/tasks/render_env.yml"
+  vars:
+    env_src: "{{ stacks_stack.secrets }}"
+    env_dest: "{{ stacks_state_dir }}/{{ stacks_stack.name }}.env"
+    env_owner: "{{ stacks_stack.user }}"
+  when: stacks_stack.secrets | default('') | length > 0
+  register: stacks_secrets
+
+- name: "Create image build dirs for {{ stacks_stack.name }}"
+  ansible.builtin.file:
+    path: "{{ stacks_state_dir }}/images/{{ item.context }}"
+    state: directory
+    owner: "{{ stacks_stack.user }}"
+    group: "{{ stacks_stack.user }}"
+    mode: "0750"
+  loop: "{{ stacks_stack.images | default([]) }}"
+  loop_control:
+    label: "{{ item.context }}"
+
+- name: "Sync image build contexts for {{ stacks_stack.name }}"
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../stacks/{{ stacks_stack.name }}/images/{{ item.context }}/"
+    dest: "{{ stacks_state_dir }}/images/{{ item.context }}/"
+    owner: "{{ stacks_stack.user }}"
+    group: "{{ stacks_stack.user }}"
+    mode: "0644"
+  loop: "{{ stacks_stack.images | default([]) }}"
+  loop_control:
+    label: "{{ item.context }}"
+
+- name: "Record local image IDs before build for {{ stacks_stack.name }}"
+  ansible.builtin.command:
+    cmd: "podman image inspect --format '{{ '{{' }} .Id {{ '}}' }}' {{ item.tag }}"
+  loop: "{{ stacks_stack.images | default([]) }}"
+  loop_control:
+    label: "{{ item.tag }}"
+  become: true
+  become_user: "{{ stacks_stack.user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ stacks_runtime_dir }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path={{ stacks_runtime_dir }}/bus"
+  register: stacks_image_pre
+  changed_when: false
+  failed_when: false # image may not exist yet on a fresh box
+
+# --pull=missing, NOT newer: every FROM is digest-pinned (Renovate bumps them via PR),
+# so a digest can never have a "newer" upstream — but --pull=newer still issued a
+# manifest check per FROM per converge, ~half the Docker Hub 200/6h account quota.
+- name: "Build local stack images for {{ stacks_stack.name }}"
+  ansible.builtin.command:
+    cmd: "podman build --pull=missing -t {{ item.tag }} {{ stacks_state_dir }}/images/{{ item.context }}"
+  loop: "{{ stacks_stack.images | default([]) }}"
+  loop_control:
+    label: "{{ item.tag }}"
+  become: true
+  become_user: "{{ stacks_stack.user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ stacks_runtime_dir }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path={{ stacks_runtime_dir }}/bus"
+  changed_when: false # idempotence is judged by the post-build image-ID comparison below
+
+- name: "Record local image IDs after build for {{ stacks_stack.name }}"
+  ansible.builtin.command:
+    cmd: "podman image inspect --format '{{ '{{' }} .Id {{ '}}' }}' {{ item.tag }}"
+  loop: "{{ stacks_stack.images | default([]) }}"
+  loop_control:
+    label: "{{ item.tag }}"
+    index_var: stacks_image_idx
+  become: true
+  become_user: "{{ stacks_stack.user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ stacks_runtime_dir }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path={{ stacks_runtime_dir }}/bus"
+  register: stacks_image_post
+  # "changed" only when the rebuilt image's content-addressed ID differs from before,
+  # so cache-hit rebuilds (the common case) don't needlessly restart the stack's units.
+  changed_when: >-
+    stacks_image_post.stdout
+    != (stacks_image_pre.results[stacks_image_idx].stdout | default(''))
+
+- name: "Create restart-cap drop-in dirs for {{ stacks_stack.name }}"
+  ansible.builtin.file:
+    path: "/home/{{ stacks_stack.user }}/.config/systemd/user/{{ item }}.d"
+    state: directory
+    owner: "{{ stacks_stack.user }}"
+    group: "{{ stacks_stack.user }}"
+    mode: "0700"
+  loop: "{{ stacks_stack.units }}"
+  loop_control:
+    label: "{{ item }}"
+
+- name: "Write restart-cap drop-in for {{ stacks_stack.name }}"
+  ansible.builtin.copy:
+    dest: "/home/{{ stacks_stack.user }}/.config/systemd/user/{{ item }}.d/10-restart-cap.conf"
+    owner: "{{ stacks_stack.user }}"
+    group: "{{ stacks_stack.user }}"
+    mode: "0644"
+    content: |
+      # Managed by Ansible (stacks role). Bound fast crash-loops + notify on cap.
+      [Unit]
+      StartLimitIntervalSec=300
+      StartLimitBurst=5
+      OnFailure=notify-fail@%n.service
+
+      [Service]
+      RestartSec=10
+  loop: "{{ stacks_stack.units }}"
+  loop_control:
+    label: "{{ item }}"
+
+- name: "Reset failed units for {{ stacks_stack.name }}" # noqa: command-instead-of-module
+  ansible.builtin.command: "systemctl --user reset-failed {{ item }}"
+  loop: "{{ stacks_stack.units }}"
+  become: true
+  become_user: "{{ stacks_stack.user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ stacks_runtime_dir }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path={{ stacks_runtime_dir }}/bus"
+  register: stacks_reset_failed_units
+  changed_when: false
+  failed_when: >
+    stacks_reset_failed_units.rc != 0
+    and 'not loaded' not in stacks_reset_failed_units.stderr
+
+- name: "Enable and start units for {{ stacks_stack.name }}"
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+    name: "{{ item }}"
+    enabled: true
+    state: >-
+      {{ 'restarted'
+      if stacks_units.changed
+      or stacks_config.changed
+      or (stacks_secrets is defined and stacks_secrets.changed)
+      or (stacks_image_post is defined and stacks_image_post.changed)
+      or (stacks_systemd_units is defined and stacks_systemd_units.changed)
+      else 'started' }}
+  loop: "{{ stacks_stack.units }}"
+  become: true
+  become_user: "{{ stacks_stack.user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ stacks_runtime_dir }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path={{ stacks_runtime_dir }}/bus"
+  register: stacks_unit_start
+  until: stacks_unit_start is succeeded
+  retries: 5
+  delay: 5

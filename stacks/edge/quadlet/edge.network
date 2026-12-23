@@ -1,0 +1,6 @@
+[Unit]
+Description=edge stack network
+
+[Network]
+NetworkName=edge
+Internal=false

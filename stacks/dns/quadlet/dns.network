@@ -1,0 +1,6 @@
+[Unit]
+Description=dns stack network
+
+[Network]
+NetworkName=dns
+Internal=false

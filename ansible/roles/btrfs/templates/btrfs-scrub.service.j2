@@ -1,0 +1,7 @@
+[Unit]
+Description=Weekly btrfs scrub of all configured filesystems
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/btrfs-scrub-all
+OnFailure=notify-fail@%n.service

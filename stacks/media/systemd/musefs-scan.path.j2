@@ -1,0 +1,12 @@
+[Unit]
+Description=Watch the music library tree and scan new music into the musefs store on change
+# Backs navidrome: adding music under this tree bumps the dir mtime
+# and fires musefs-scan.service (same base name).
+RequiresMountsFor=/data
+
+[Path]
+# PathModified fires on the watched dir's own mtime — a new <album>/ under here bumps it.
+PathModified={{ media_musefs_library_dir }}
+
+[Install]
+WantedBy=paths.target

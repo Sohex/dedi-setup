@@ -1,0 +1,68 @@
+{% raw %}
+kind: Dashboard
+metadata:
+  name: containers
+  project: dedi
+spec:
+  display:
+    name: Containers (top consumers)
+  duration: 1h
+  panels:
+    cpu:
+      kind: Panel
+      spec:
+        display: {name: Top 10 containers by CPU (cores)}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend: {position: bottom}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'topk(10, sum by (stack, container) (rate(cgroups_cgroup_cpu_usage_seconds_total{container!=""}[5m])))'
+                  seriesNameFormat: '{{stack}}/{{container}}'
+    mem:
+      kind: Panel
+      spec:
+        display: {name: Top 10 containers by memory}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend: {position: bottom}
+            yAxis: {format: {unit: bytes}}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'topk(10, sum by (stack, container) (cgroups_cgroup_memory_current_bytes{container!=""}))'
+                  seriesNameFormat: '{{stack}}/{{container}}'
+    memstack:
+      kind: Panel
+      spec:
+        display: {name: Memory by stack}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend: {position: bottom}
+            yAxis: {format: {unit: bytes}}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'sum by (stack) (cgroups_cgroup_memory_current_bytes{stack!=""})'
+                  seriesNameFormat: '{{stack}}'
+  layouts:
+    - kind: Grid
+      spec:
+        items:
+          - {x: 0, y: 0, width: 12, height: 8, content: {$ref: '#/spec/panels/cpu'}}
+          - {x: 12, y: 0, width: 12, height: 8, content: {$ref: '#/spec/panels/mem'}}
+          - {x: 0, y: 8, width: 24, height: 8, content: {$ref: '#/spec/panels/memstack'}}
+{% endraw %}

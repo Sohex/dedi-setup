@@ -1,0 +1,33 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible (hardening role). Default-deny inbound, v4+v6.
+flush ruleset
+
+table inet filter {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif "lo" accept
+    ct state established,related accept
+    ct state invalid drop
+    meta l4proto ipv6-icmp accept
+    meta l4proto icmp accept
+    ip saddr {{ admin_ssh_cidr }} tcp dport 22 accept
+    ip6 saddr {{ tailnet_v6_cidr }} tcp dport 22 accept
+    ip saddr {{ hardening_mosh_tailnet_cidr }} udp dport {{ hardening_mosh_udp_port_range }} accept
+    ip saddr {{ admin_ssh_cidr }} udp dport {{ hardening_dns_port }} accept
+    ip saddr {{ admin_ssh_cidr }} tcp dport {{ hardening_dns_port }} accept
+    ip6 saddr {{ tailnet_v6_cidr }} udp dport {{ hardening_dns_port }} accept
+    ip6 saddr {{ tailnet_v6_cidr }} tcp dport {{ hardening_dns_port }} accept
+{% for p in private_tcp_ports | default([]) %}
+    ip saddr {{ admin_ssh_cidr }} tcp dport {{ p }} accept
+    ip6 saddr {{ tailnet_v6_cidr }} tcp dport {{ p }} accept
+{% endfor %}
+{% for p in public_tcp_ports %}
+    tcp dport {{ p }} accept
+{% endfor %}
+{% for p in public_udp_ports | default([]) %}
+    udp dport {{ p }} accept
+{% endfor %}
+  }
+  chain forward { type filter hook forward priority 0; policy drop; }
+  chain output  { type filter hook output  priority 0; policy accept; }
+}

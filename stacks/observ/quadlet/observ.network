@@ -1,0 +1,8 @@
+[Unit]
+Description=observ metrics network
+
+[Network]
+NetworkName=observ
+
+[Install]
+WantedBy=default.target

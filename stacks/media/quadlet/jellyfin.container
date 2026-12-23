@@ -1,0 +1,26 @@
+[Unit]
+Description=Jellyfin media server
+# /data is a separate filesystem (spec §3.5); this stack must not start without it.
+RequiresMountsFor=/data
+
+[Container]
+LogDriver=journald
+Image={{ media_jellyfin_image }}
+User=0:0
+GroupAdd=keep-groups
+Environment=TZ={{ timezone }}
+Environment=HOME=/config
+PublishPort={{ media_public_bind_ip }}:{{ media_jellyfin_port }}:8096/tcp
+Volume=/srv/media/jellyfin/config:/config:Z
+Volume=/srv/media/jellyfin/cache:/cache:Z
+Volume=/data/media:/data/media:ro
+HealthCmd=curl -fsS http://localhost:8096/health
+HealthInterval=30s
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-media.slice
+
+[Install]
+WantedBy=default.target

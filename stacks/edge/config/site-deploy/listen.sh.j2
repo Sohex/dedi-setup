@@ -1,0 +1,11 @@
+#!/bin/sh
+# Streams the site-deploy ntfy topic (loopback) and deploys on each message.
+# curl exits on ntfy restart / 401 -> unit Restart=always reconnects.
+set -u
+exec curl -fsN -H "Authorization: Bearer $SITE_DEPLOY_NTFY_TOKEN" \
+  "http://127.0.0.1:{{ observ_ntfy_port }}/site-deploy/json" |
+  while IFS= read -r line; do
+    case "$line" in
+      *'"event":"message"'*) sh /srv/edge/site-deploy/deploy.sh ;;
+    esac
+  done

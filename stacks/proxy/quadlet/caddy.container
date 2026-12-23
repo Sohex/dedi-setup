@@ -1,0 +1,25 @@
+[Unit]
+Description=Private-tier Caddy (tailnet ingress)
+After=network-online.target
+
+[Container]
+LogDriver=journald
+Image={{ proxy_caddy_image }}
+Network=host
+EnvironmentFile=/srv/proxy/proxy.env
+Volume=/srv/proxy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+Volume=/srv/proxy/caddy/logs:/var/log/caddy:Z
+Volume=/srv/proxy/caddy/data:/data:Z
+Volume=/srv/proxy/caddy/config:/config:Z
+# 127.0.0.1, not localhost: localhost resolves to ::1 (IPv6) in the image, but caddy's
+# admin API binds 127.0.0.1 only — `localhost` made the healthcheck fail (false unhealthy).
+HealthCmd=wget --spider -q http://127.0.0.1:2019/config/
+HealthInterval=30s
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-proxy.slice
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,18 @@
+database:
+  file:
+    folder: /perses/data
+    extension: json
+
+# CUE schemas ship in the image here; without this Perses looks for a relative
+# ./schemas and fatals ("open schemas/panels: no such file or directory").
+schemas:
+  panels_path: /etc/perses/cue/schemas/panels
+  queries_path: /etc/perses/cue/schemas/queries
+  datasources_path: /etc/perses/cue/schemas/datasources
+  variables_path: /etc/perses/cue/schemas/variables
+  interval: 6h
+
+provisioning:
+  folders:
+    - /perses/provisioning
+  interval: 60s

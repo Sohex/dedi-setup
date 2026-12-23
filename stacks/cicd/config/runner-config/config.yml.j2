@@ -1,0 +1,43 @@
+# Rendered by the stacks role; mounted ro into the runner at /etc/runner/config.yml.
+# Full option reference: config.example.yaml in the forgejo/runner repo.
+log:
+  level: info
+
+runner:
+  file: /data/.runner
+  capacity: 1
+  timeout: 1h
+  labels:
+    - "ubuntu-latest:docker://{{ cicd_act_image }}"
+    - "ubuntu-22.04:docker://{{ cicd_act_image }}"
+
+server:
+  # Declarative registration (runner >= 12.7): uuid+token are the identity — no
+  # first-start `register` step, no consumable token. The server side is the
+  # idempotent `forgejo-cli actions register` (see the plan's Task 3 / runbook).
+  connections:
+    forge:
+      url: https://{{ forge_domain }}/
+      uuid: "{{ cicd_runner_creds.RUNNER_UUID }}"
+      token: "{{ cicd_runner_creds.RUNNER_TOKEN }}"
+
+cache:
+  enabled: true
+  dir: /data/.cache
+
+container:
+  # Empty = a fresh rootless (pasta) network per job. Spec §5 expects this to give
+  # jobs host-DNS + host-IP reachability (git.int / registry.int); Task 11 is the
+  # proof. Documented fallbacks if it fails: network options with host gateway/DNS,
+  # then "host".
+  network: ""
+  # One URL, two consumers: the runner's own API client dials it INSIDE its
+  # container (the quadlet mounts the socket at this same path), and podman
+  # resolves it as the HOST bind source when mounting the socket into job
+  # containers (landing at /var/run/docker.sock in the job) — spec §6's write path.
+  # First fallback if this misbehaves: "automount" (the upstream-blessed option that
+  # discovers the runner's own socket and mounts it into jobs automatically).
+  docker_host: "unix:///run/user/{{ cicd_uid }}/podman/podman.sock"
+  # Job images are pulled lazily on first use and then pinned to that digest until
+  # manually refreshed (act-22.04 is a mutable tag) — deliberate, keeps converges fast.
+  force_pull: false

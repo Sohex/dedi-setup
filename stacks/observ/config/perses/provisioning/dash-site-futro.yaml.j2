@@ -1,0 +1,101 @@
+kind: Dashboard
+metadata:
+  name: site-futro
+  project: dedi
+spec:
+  display:
+    name: futro.dev site
+  duration: 24h
+  panels:
+    reqrate:
+      kind: Panel
+      spec:
+        display: {name: Requests/s by status class}
+        plugin:
+          kind: TimeSeriesChart
+          spec: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'sum by (status_class) (rate(futro_requests_total[5m]))'
+    errratio:
+      kind: Panel
+      spec:
+        display: {name: Error ratio (4xx+5xx)}
+        plugin:
+          kind: TimeSeriesChart
+          spec: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'sum(rate(futro_requests_total{status_class=~"4xx|5xx"}[5m])) / clamp_min(sum(rate(futro_requests_total[5m])), 0.001)'
+    latency:
+      kind: Panel
+      spec:
+        display: {name: Latency p50 / p95 / p99}
+        plugin:
+          kind: TimeSeriesChart
+          spec: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'histogram_quantile(0.50, sum by (le) (rate(futro_request_duration_seconds_bucket[5m])))'
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'histogram_quantile(0.95, sum by (le) (rate(futro_request_duration_seconds_bucket[5m])))'
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'histogram_quantile(0.99, sum by (le) (rate(futro_request_duration_seconds_bucket[5m])))'
+    bytes:
+      kind: Panel
+      spec:
+        display: {name: Bytes/s served}
+        plugin:
+          kind: TimeSeriesChart
+          spec: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'sum(rate(futro_response_bytes_total[5m]))'
+  layouts:
+    - kind: Grid
+      spec:
+        items:
+          - x: 0
+            y: 0
+            width: 12
+            height: 8
+            content: {$ref: '#/spec/panels/reqrate'}
+          - x: 12
+            y: 0
+            width: 12
+            height: 8
+            content: {$ref: '#/spec/panels/errratio'}
+          - x: 0
+            y: 8
+            width: 12
+            height: 8
+            content: {$ref: '#/spec/panels/latency'}
+          - x: 12
+            y: 8
+            width: 12
+            height: 8
+            content: {$ref: '#/spec/panels/bytes'}

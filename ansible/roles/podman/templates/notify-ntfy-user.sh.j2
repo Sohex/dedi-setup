@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Managed by Ansible (podman role). Usage: notify-ntfy-user.sh "<message>" [priority]
+set -euo pipefail
+# shellcheck disable=SC1091
+. "$HOME/.config/notify-ntfy.env"
+msg="${1:?message required}"
+prio="${2:-default}"
+curl -fsS --max-time 15 \
+  -H "Authorization: Bearer ${NTFY_TOKEN}" \
+  -H "Title: $(hostname)" \
+  -H "Priority: ${prio}" \
+  -d "${msg}" \
+  "${NTFY_URL}/${NTFY_TOPIC}" >/dev/null || true

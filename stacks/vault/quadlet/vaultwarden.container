@@ -1,0 +1,25 @@
+[Unit]
+Description=Vaultwarden
+After=vault-pod.service
+
+[Container]
+LogDriver=journald
+Image={{ vault_image }}
+Pod=vault.pod
+EnvironmentFile=/srv/vault/vault.env
+Environment=DOMAIN=https://{{ vault_domain }}
+Environment=ROCKET_PORT={{ vault_port }}
+Environment=WEBSOCKET_ENABLED=true
+Environment=SIGNUPS_ALLOWED=false
+Environment=SENDS_ALLOWED=true
+Volume=/srv/vault/data:/data:Z
+HealthCmd=/healthcheck.sh
+HealthInterval=30s
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-vault.slice
+
+[Install]
+WantedBy=default.target

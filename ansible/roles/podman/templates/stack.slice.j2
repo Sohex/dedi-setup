@@ -1,0 +1,9 @@
+[Unit]
+Description=Resource slice for the {{ podman_user.name }} stack
+
+[Slice]
+MemoryMax={{ podman_user.memory_max | default(stack_memory_max | default('2G')) }}
+MemoryHigh={{ podman_user.memory_high | default(stack_memory_high | default('1800M')) }}
+{% if podman_user.cpu_weight is defined %}
+CPUWeight={{ podman_user.cpu_weight }}
+{% endif %}

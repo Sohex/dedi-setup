@@ -1,0 +1,16 @@
+---
+backups_env_file: /etc/backups/backups.env
+backups_snapshot_path: /.snapshots/srv-backup
+backups_scratch_dir: /var/tmp/backup-restore-test
+backups_autorestic_config: /etc/autorestic/.autorestic.yml
+backups_units:
+  - vps-backup.service
+  - vps-backup.timer
+  - restic-check.service
+  - restic-check.timer
+  - vps-backup-test.service
+  - vps-backup-test.timer
+backups_timers:
+  - vps-backup.timer
+  - restic-check.timer
+  - vps-backup-test.timer

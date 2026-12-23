@@ -1,0 +1,11 @@
+[Unit]
+Description=Site deploy listener (ntfy push -> pull + restart site)
+
+[Service]
+EnvironmentFile=/srv/edge/edge.env
+ExecStart=/bin/sh /srv/edge/site-deploy/listen.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

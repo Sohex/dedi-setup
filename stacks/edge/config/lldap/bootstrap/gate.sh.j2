@@ -1,0 +1,58 @@
+#!/bin/sh
+# Managed by Ansible (edge stack). Create-only gate for lldap bootstrap:
+# run /app/bootstrap.sh ONLY if a managed user is missing. Otherwise skip (no writes).
+set -eu
+
+USER_CONFIGS_DIR="${USER_CONFIGS_DIR:-/bootstrap/user-configs}"
+
+# Managed user ids, one per *.json under user-configs.
+managed_ids="$(jq -r '.id' "$USER_CONFIGS_DIR"/*.json)"
+
+# Authenticate, retrying until lldap's HTTP listener is up (service-active precedes it).
+token=""
+i=0
+while [ "$i" -lt 10 ]; do
+  resp="$(curl --silent --show-error --max-time 5 --request POST \
+    --url "$LLDAP_URL/auth/simple/login" \
+    --header 'Content-Type: application/json' \
+    --data "$(jq -nc --arg u "$LLDAP_ADMIN_USERNAME" --arg p "$LLDAP_ADMIN_PASSWORD" '{username:$u,password:$p}')" 2>/dev/null || true)"
+  token="$(printf '%s' "$resp" | jq -r '.token // empty' 2>/dev/null || true)"
+  [ -n "$token" ] && break
+  i=$((i + 1))
+  sleep 3
+done
+
+if [ -z "$token" ]; then
+  echo "gate.sh: could not authenticate to lldap at $LLDAP_URL after retries" >&2
+  exit 1
+fi
+
+# Existing user ids.
+query='{"query":"query ListUsersQuery($filters: RequestFilter) {users(filters: $filters) {id}}","operationName":"ListUsersQuery"}'
+existing="$(curl --silent --show-error --max-time 5 --request POST \
+  --url "$LLDAP_URL/api/graphql" \
+  --header "Authorization: Bearer $token" \
+  --header 'Content-Type: application/json' \
+  --data "$query" 2>/dev/null | jq -r '.data.users[].id' 2>/dev/null || true)"
+
+if [ -z "$existing" ]; then
+  echo "gate.sh: could not list users from lldap (empty/error response)" >&2
+  exit 1
+fi
+
+# If every managed id is present, skip the bootstrap entirely (no writes).
+missing=0
+for id in $managed_ids; do
+  if ! printf '%s\n' $existing | grep -qx "$id"; then
+    missing=1
+    break
+  fi
+done
+
+if [ "$missing" -eq 0 ]; then
+  echo "gate.sh: all managed users exist; skipping bootstrap (no writes)"
+  exit 0
+fi
+
+echo "gate.sh: a managed user is missing; running /app/bootstrap.sh"
+exec /app/bootstrap.sh

@@ -1,0 +1,35 @@
+# Managed by Ansible (dns stack). Blocky resolver config.
+ports:
+  dns: 53
+upstreams:
+  groups:
+    default:
+{% for u in dns_upstreams %}
+      - {{ u }}
+{% endfor %}
+bootstrapDns:
+  - upstream: 1.1.1.1
+blocking:
+  denylists:
+{% for group, urls in dns_blocklists.items() %}
+    {{ group }}:
+{% for url in urls %}
+      - {{ url }}
+{% endfor %}
+{% endfor %}
+  clientGroupsBlock:
+    default:
+{% for group in dns_blocklists.keys() %}
+      - {{ group }}
+{% endfor %}
+# Split-horizon: internal names resolve to the box's tailnet IP.
+customDNS:
+  customTTL: 1h
+  mapping:
+    {{ internal_domain }}: {{ blocky_listen_ip }}
+caching:
+  minTime: 5m
+  maxTime: 30m
+  prefetching: true
+log:
+  level: info

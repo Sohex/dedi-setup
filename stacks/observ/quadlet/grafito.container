@@ -1,0 +1,23 @@
+[Unit]
+Description=Grafito (journald web log viewer)
+
+[Container]
+Image={{ observ_grafito_image }}
+LogDriver=journald
+User=0:0
+GroupAdd=keep-groups
+# No basic auth: access is gated by the tailnet + private proxy (like other private UIs). Grafito
+# enables auth only when GRAFITO_AUTH_USER/PASS are both set, so leaving them unset disables it.
+Exec=/usr/local/bin/grafito -b 0.0.0.0 -p {{ observ_grafito_port }}
+Volume=/var/log/journal:/var/log/journal:ro
+Volume=/run/log/journal:/run/log/journal:ro
+Volume=/etc/machine-id:/etc/machine-id:ro
+PublishPort={{ observ_private_bind_ip }}:{{ observ_grafito_port }}:{{ observ_grafito_port }}/tcp
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-observ.slice
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,510 @@
+---
+- name: Converge dedi
+  hosts: dedi
+  become: true
+  gather_facts: true
+  roles:
+    - base
+    - devtools
+    - notify
+    - btrfs
+    - convergence
+    - secrets
+    - backups
+    - hardening
+    - tailscale
+    - podman
+    - role: musefs
+      tags: [media, musefs]
+  post_tasks:
+    - name: Deploy dns stack (Blocky)
+      tags: [stacks, dns]
+      ansible.builtin.include_role:
+        name: stacks
+        apply:
+          tags: [stacks, dns]
+      vars:
+        stacks_stack:
+          name: dns
+          user: dns
+          uid: 3002
+          units: [blocky.service]
+          sysctl:
+            net.ipv4.ip_unprivileged_port_start: 53
+
+    - name: Load edge secrets for deSEC DNS management
+      tags: [stacks, edge]
+      community.sops.load_vars:
+        file: "{{ edge_secrets_file }}"
+        name: edge_secrets
+        expressions: ignore
+      no_log: true
+
+    - name: Ensure Authelia OIDC dir
+      tags: [stacks, edge]
+      ansible.builtin.file:
+        path: /srv/edge/authelia/oidc
+        state: directory
+        owner: edge
+        group: edge
+        mode: "0700"
+
+    - name: Materialize Authelia OIDC issuer key
+      tags: [stacks, edge]
+      ansible.builtin.copy:
+        content: "{{ edge_secrets.OIDC_ISSUER_KEY_B64 | b64decode }}"
+        dest: /srv/edge/authelia/oidc/issuer.pem
+        owner: edge
+        group: edge
+        mode: "0600"
+      no_log: true
+
+    - name: Materialize Authelia Jellyfin client secret hash
+      tags: [stacks, edge]
+      ansible.builtin.copy:
+        content: "{{ edge_secrets.OIDC_JELLYFIN_CLIENT_SECRET_HASH }}"
+        dest: /srv/edge/authelia/oidc/jellyfin_client_secret.hash
+        owner: edge
+        group: edge
+        mode: "0600"
+      no_log: true
+
+    - name: Build deSEC RRsets body
+      tags: [stacks, edge]
+      ansible.builtin.set_fact:
+        desec_rrsets_body: >-
+          {{ desec_rrsets_body | default([]) + [item] }}
+      loop: "{{ desec_public_rrsets }}"
+      no_log: true
+
+    - name: Ensure deSEC public DNS records for edge
+      tags: [stacks, edge]
+      ansible.builtin.uri:
+        url: "{{ desec_api_url }}/domains/{{ desec_domain }}/rrsets/"
+        method: PATCH
+        headers:
+          Authorization: "Token {{ edge_secrets.DESEC_TOKEN }}"
+          Content-Type: application/json
+        body_format: json
+        body: "{{ desec_rrsets_body }}"
+        status_code: 200
+      no_log: true
+      when: not (target_is_test_vm | default(false) | bool)
+
+    - name: Ensure shared caddy-logs dir (futro.dev apex access log)
+      tags: [stacks, edge]
+      ansible.builtin.file:
+        path: /srv/caddy-logs
+        state: directory
+        owner: edge
+        group: "{{ podman_caddylog_group }}"
+        mode: "02750"
+
+    - name: Deploy edge stack (Caddy, Authelia, Redis, LLDAP)
+      tags: [stacks, edge]
+      ansible.builtin.include_role:
+        name: stacks
+        apply:
+          tags: [stacks, edge]
+      vars:
+        stacks_stack:
+          name: edge
+          user: edge
+          uid: 3001
+          units:
+            - redis.service
+            - lldap.service
+            - lldap-bootstrap.service
+            - authelia.service
+            - caddy.service
+            - site-deploy.service
+          images:
+            - context: caddy-desec
+              tag: "{{ edge_caddy_image }}"
+          state_dirs:
+            - caddy/config
+            - caddy/data
+            - caddy/logs
+            - lldap/data
+          container_owned_dirs:
+            - path: lldap/data
+              container_uid: 1000
+              container_gid: 1000
+          config_mode: "0644"
+          secrets: "{{ edge_secrets_file }}"
+          sysctl:
+            net.ipv4.ip_unprivileged_port_start: 53
+
+    # First-converge bootstrap for the site artifact (spec §3): pull-failure is
+    # tolerated inside the script (clean box: Zot converges after edge; test VM:
+    # no registry at all) — the site comes up on the first successful pull.
+    - name: Bootstrap the site artifact (pull + start if available)
+      tags: [stacks, edge]
+      ansible.builtin.command: sh /srv/edge/site-deploy/deploy.sh
+      become: true
+      become_user: edge
+      environment:
+        XDG_RUNTIME_DIR: /run/user/3001
+        DBUS_SESSION_BUS_ADDRESS: unix:path=/run/user/3001/bus
+      register: site_bootstrap
+      changed_when: "'deployed' in site_bootstrap.stdout"
+
+    - name: Deploy private-tier ingress (Caddy)
+      tags: [stacks, proxy]
+      ansible.builtin.include_role:
+        name: stacks
+        apply:
+          tags: [stacks, proxy]
+      vars:
+        stacks_stack:
+          name: proxy
+          user: proxy
+          uid: 3009
+          units:
+            - caddy.service
+          images:
+            - context: caddy-desec
+              tag: "{{ proxy_caddy_image }}"
+          state_dirs:
+            - caddy/config
+            - caddy/data
+            - caddy/logs
+          config_mode: "0644"
+          secrets: "{{ edge_secrets_file }}"
+
+    - name: Deploy media stack (Jellyfin, Navidrome, musefs)
+      tags: [stacks, media]
+      ansible.builtin.include_role:
+        name: stacks
+        apply:
+          tags: [stacks, media]
+      vars:
+        stacks_stack:
+          name: media
+          user: media
+          uid: 3003
+          units:
+            - jellyfin.service
+            - navidrome.service
+            - musefs.service
+            - musefs-scan.path
+          state_dirs:
+            - jellyfin/config
+            - jellyfin/cache
+            - navidrome/data
+            # setgid + group-writable: the musefs store (library.db) is written by the host
+            # musefs/scan units AND read+written by media-group members (e.g. cfutro), who are
+            # not the owner. setgid tags new files group `media`; UMask=0002 on the units keeps
+            # them group-writable.
+            - {path: musefs, mode: "02770"}
+          nodatacow_dirs:
+            - jellyfin/config
+            - navidrome/data
+            - musefs
+          config_mode: "0644"
+
+    # The musefs store predates setgid+group-write; files created before that were group
+    # `users` 0644 (the media user's primary group is `users`). Retag them group `media` and
+    # group-writable so media-group members (cfutro) can write. New files inherit this via the
+    # setgid dir + UMask=0002; this one-time sweep fixes legacy library.db/-wal/-shm.
+    - name: Find existing musefs store files
+      tags: [stacks, media, musefs]
+      ansible.builtin.find:
+        paths: "{{ media_musefs_db | dirname }}"
+        file_type: file
+      register: media_musefs_store_files
+
+    - name: Ensure musefs store files are group-media and group-writable
+      tags: [stacks, media, musefs]
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        group: media
+        mode: u+rw,g+rw
+      loop: "{{ media_musefs_store_files.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Deploy vault stack (Vaultwarden + Litestream)
+      tags: [stacks, vault]
+      ansible.builtin.include_role:
+        name: stacks
+        apply:
+          tags: [stacks, vault]
+      vars:
+        stacks_stack:
+          name: vault
+          user: vault
+          uid: 3007
+          units:
+            - vault-pod.service
+            - vaultwarden.service
+            - litestream.service
+          state_dirs:
+            - data
+          nodatacow_dirs:
+            - data
+          config_mode: "0644"
+          secrets: "{{ vault_secrets_file }}"
+
+    - name: Deploy observ stack (ntfy, Gatus, Grafito, Glance, Vector/VM/Perses/vmalert)
+      tags: [stacks, observ]
+      ansible.builtin.include_role:
+        name: stacks
+        apply:
+          tags: [stacks, observ]
+      vars:
+        stacks_stack:
+          name: observ
+          user: observ
+          uid: 3008
+          units:
+            - ntfy.service
+            - grafito.service
+            - gatus.service
+            - glance.service
+            - victoriametrics.service
+            - vector.service
+            - perses.service
+            - vmalert-ntfy.service
+            - vmalert.service
+            - goaccess.timer
+            - goaccess-web.service
+          images:
+            - context: vmalert-ntfy
+              tag: "{{ observ_alertshim_image }}"
+          state_dirs:
+            - ntfy/lib
+            - gatus/data
+            - glance
+            - victoriametrics
+            - vector
+            - perses
+            - perses/data
+            - vmalert/rules
+            - goaccess
+            - goaccess/db
+            - goaccess/html
+          nodatacow_dirs:
+            - ntfy/lib
+            - gatus/data
+            - victoriametrics
+            - vector
+            - goaccess/db
+          config_mode: "0640"
+          secrets: "{{ observ_secrets_file }}"
+
+    - name: Load observ secrets for ntfy provisioning
+      tags: [stacks, observ]
+      community.sops.load_vars:
+        file: "{{ observ_secrets_file }}"
+        name: observ_secrets
+        expressions: ignore
+      no_log: true
+
+    - name: Wait until the ntfy container is healthy
+      tags: [stacks, observ]
+      ansible.builtin.command: podman healthcheck run systemd-ntfy
+      become: true
+      become_user: observ
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/3008"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/3008/bus"
+      register: ntfy_health
+      until: ntfy_health.rc == 0
+      retries: 10
+      delay: 3
+      changed_when: false
+
+    - name: Create ntfy user (idempotent)
+      tags: [stacks, observ]
+      ansible.builtin.command: >-
+        podman exec --env NTFY_PASSWORD={{ observ_secrets.NTFY_PASSWORD | quote }}
+        systemd-ntfy ntfy user add --role=user {{ observ_ntfy_user }}
+      become: true
+      become_user: observ
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/3008"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/3008/bus"
+      register: ntfy_user_add
+      changed_when: "'added' in ntfy_user_add.stdout | lower"
+      failed_when: >
+        ntfy_user_add.rc != 0
+        and 'already exists' not in (ntfy_user_add.stderr + ntfy_user_add.stdout)
+      no_log: true
+
+    - name: Grant ntfy user rw on the alert topic
+      tags: [stacks, observ]
+      ansible.builtin.command: >-
+        podman exec systemd-ntfy ntfy access {{ observ_ntfy_user }} {{ observ_secrets.NTFY_TOPIC }} rw
+      become: true
+      become_user: observ
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/3008"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/3008/bus"
+      changed_when: false
+      no_log: true
+
+    - name: Deploy renovate stack (self-hosted dependency updates)
+      tags: [stacks, renovate]
+      ansible.builtin.include_role:
+        name: stacks
+        apply:
+          tags: [stacks, renovate]
+      vars:
+        stacks_stack:
+          name: renovate
+          user: renovate
+          uid: 3010
+          units:
+            - renovate.timer
+          state_dirs: []
+          secrets: "{{ renovate_secrets_file }}"
+
+    - name: Deploy exercise stack (exercise tracker)
+      tags: [stacks, exercise]
+      ansible.builtin.include_role:
+        name: stacks
+        apply:
+          tags: [stacks, exercise]
+      vars:
+        stacks_stack:
+          name: exercise
+          user: exercise
+          uid: 3011
+          units:
+            - exercise.service
+          state_dirs:
+            - data
+          nodatacow_dirs:
+            - data
+
+    - name: Deploy matrix stack (continuwuity homeserver)
+      tags: [stacks, matrix]
+      ansible.builtin.include_role:
+        name: stacks
+        apply:
+          tags: [stacks, matrix]
+      vars:
+        stacks_stack:
+          name: matrix
+          user: matrix
+          uid: 3013
+          units:
+            - matrix.service
+          state_dirs:
+            - data
+          nodatacow_dirs:
+            - data
+          secrets: "{{ matrix_secrets_file }}"
+
+    - name: Deploy koito stack (ListenBrainz scrobbler)
+      tags: [stacks, koito]
+      ansible.builtin.include_role:
+        name: stacks
+        apply:
+          tags: [stacks, koito]
+      vars:
+        stacks_stack:
+          name: koito
+          user: koito
+          uid: 3014
+          units:
+            - koito.service
+          state_dirs:
+            - data
+            - backup
+          nodatacow_dirs:
+            - data
+          secrets: "{{ koito_secrets_file }}"
+
+    # The cicd podman socket is a distro static user unit, deliberately NOT in the
+    # stack's `units:` list — the stacks role restarts every listed unit on any
+    # stack change, which would sever in-flight CI jobs' API connections (spec §5).
+    - name: Enable the cicd user's podman socket
+      tags: [stacks, cicd]
+      ansible.builtin.systemd_service:
+        scope: user
+        name: podman.socket
+        enabled: true
+        state: started
+      become: true
+      become_user: cicd
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ cicd_uid }}"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ cicd_uid }}/bus"
+
+    - name: Load Docker Hub PAT for the Zot sync mirror
+      tags: [stacks, cicd]
+      community.sops.load_vars:
+        file: "{{ dockerhub_secrets_file }}"
+        name: cicd_dockerhub
+        expressions: ignore
+      no_log: true
+
+    - name: Load runner connection credentials for the cicd stack
+      tags: [stacks, cicd]
+      community.sops.load_vars:
+        file: "{{ cicd_secrets_file }}"
+        name: cicd_runner_creds
+        expressions: ignore
+      no_log: true
+
+    - name: Deploy cicd stack (Zot registry + runner)
+      tags: [stacks, cicd]
+      ansible.builtin.include_role:
+        name: stacks
+        apply:
+          tags: [stacks, cicd]
+      vars:
+        stacks_stack:
+          name: cicd
+          user: cicd
+          uid: 3012
+          config_mode: "0600"
+          units:
+            - zot.service
+            - runner.service
+          state_dirs:
+            - zot
+            - runner
+          nodatacow_dirs:
+            - zot
+            - runner
+
+    # Forgejo (rootless image) runs as in-container uid 1000 → host subuid; these
+    # dirs are deliberately NOT in state_dirs (the role would re-chown them to
+    # forge:forge every converge). The container never traverses /srv/forge itself —
+    # podman resolves bind sources as the forge user — so only these need the owner.
+    - name: Create Forgejo state dirs owned by the container uid
+      tags: [stacks, forge]
+      ansible.builtin.file:
+        path: "/srv/forge/{{ item }}"
+        state: directory
+        owner: "{{ forge_state_owner_uid }}"
+        group: "{{ forge_state_owner_uid }}"
+        mode: "0700"
+      loop: [data, config]
+
+    - name: Set nodatacow (chattr +C) on Forgejo data dir # noqa: command-instead-of-module
+      tags: [stacks, forge]
+      ansible.builtin.command: "chattr +C /srv/forge/data"
+      register: forge_chattr
+      changed_when: false
+      failed_when: >
+        forge_chattr.rc != 0
+        and 'Operation not supported' not in forge_chattr.stderr
+
+    - name: Deploy forge stack (Forgejo)
+      tags: [stacks, forge]
+      ansible.builtin.include_role:
+        name: stacks
+        apply:
+          tags: [stacks, forge]
+      vars:
+        stacks_stack:
+          name: forge
+          user: forge
+          uid: 3006
+          units:
+            - forgejo.service
+          secrets: "{{ forge_secrets_file }}"

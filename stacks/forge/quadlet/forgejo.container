@@ -1,0 +1,29 @@
+[Unit]
+Description=Forgejo git hosting
+
+[Container]
+LogDriver=journald
+Image={{ forge_forgejo_image }}
+User=1000:1000
+PublishPort={{ forge_private_bind_ip }}:{{ forge_http_port }}:3000/tcp
+PublishPort={{ forge_private_bind_ip }}:{{ forge_ssh_port }}:2222/tcp
+Volume=/srv/forge/data:/var/lib/gitea:Z
+Volume=/srv/forge/config:/etc/gitea:Z
+Environment=FORGEJO__server__DOMAIN={{ forge_domain }}
+Environment=FORGEJO__server__ROOT_URL=https://{{ forge_domain }}/
+Environment=FORGEJO__server__SSH_DOMAIN={{ forge_domain }}
+Environment=FORGEJO__server__SSH_PORT={{ forge_ssh_port }}
+Environment=FORGEJO__security__INSTALL_LOCK=true
+Environment=FORGEJO__service__DISABLE_REGISTRATION=true
+Environment=FORGEJO__database__DB_TYPE=sqlite3
+Environment=FORGEJO__database__PATH=/var/lib/gitea/forgejo.db
+HealthCmd=wget -q -O /dev/null http://localhost:3000/api/healthz
+HealthInterval=30s
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-forge.slice
+
+[Install]
+WantedBy=default.target

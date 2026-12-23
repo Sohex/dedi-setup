@@ -1,0 +1,52 @@
+---
+devtools_user: cfutro
+devtools_group: cfutro
+devtools_git_dir: /home/cfutro/git
+# Supplementary groups for the dev user (appended, never replacing existing membership).
+# kvm: run qemu/KVM (e.g. the converge-test VM harness) without root.
+devtools_user_groups:
+  - kvm
+devtools_uv_version: "0.11.16"
+devtools_sops_version: "3.13.1"
+devtools_age_plugin_yubikey_version: "0.5.1"
+devtools_cargo_fuzz_version: "0.13.1"
+devtools_cargo_mutants_version: "27.0.0"
+devtools_uv_install_dir: /usr/local/bin
+devtools_sops_install_dir: /usr/local/bin
+devtools_age_plugin_yubikey_install_dir: /usr/local/bin
+
+devtools_packages:
+  - age
+  - mosh
+  - tmux
+  - gh
+  - build-essential
+  - pkg-config
+  - python3-venv
+  - python3-pip
+  - pipx
+  - pre-commit
+  - ffmpeg
+  - jq
+  - sqlite3
+  - ripgrep
+  - fd-find
+  - unzip
+  - zip
+  - rsync
+  - make
+  - nodejs
+  - npm
+  - rustup
+  - libpcsclite-dev
+  - vim
+  - btop
+  - htop
+  - tree
+  - shellcheck
+  - picard
+  # VM test harness (provisioning/test/): build + boot the two-disk base image.
+  - qemu-system-x86
+  - qemu-utils
+  - ovmf
+  - xorriso

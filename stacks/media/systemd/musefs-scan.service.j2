@@ -1,0 +1,15 @@
+[Unit]
+Description=musefs scan of the music library
+RequiresMountsFor=/data
+After=musefs.service
+
+[Service]
+Type=oneshot
+# Shared store: create db/-wal/-shm group-writable (setgid dir tags them group `media`) so
+# media-group members can write. See musefs.service.
+UMask=0002
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+# Plain scan (NOT --revalidate): ingest new tracks without re-reading existing ones, so the
+# externally-injected beets_path tag survives. --revalidate re-derived all tags from the
+# backing files and wiped beets_path, emptying the $!{beets_path} view (see git history).
+ExecStart=/usr/local/bin/musefs scan {{ media_musefs_library_dir }} --db {{ media_musefs_db }}

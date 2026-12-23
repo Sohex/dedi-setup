@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly restic repository integrity check
+
+[Service]
+Type=oneshot
+# A read-data-subset integrity check over a remote Wasabi repo can exceed the default 90s
+# start-timeout; without this systemd would SIGTERM it and emit a false OnFailure alert.
+TimeoutStartSec=infinity
+EnvironmentFile={{ backups_env_file }}
+ExecStart=/usr/local/bin/autorestic -c {{ backups_autorestic_config }} exec -b wasabi -- check --read-data-subset=10%%
+OnFailure=notify-fail@%n.service

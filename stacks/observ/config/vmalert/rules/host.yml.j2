@@ -1,0 +1,29 @@
+groups:
+  - name: host
+    rules:
+      - alert: DiskSpaceLow
+        expr: |
+          host_filesystem_free_bytes{mountpoint=~"/|/srv|/data"}
+            / host_filesystem_total_bytes{mountpoint=~"/|/srv|/data"} < 0.10
+        for: 10m
+        labels: {severity: critical, host: dedi}
+        annotations:
+          summary: "Low disk on {{ '{{' }} $labels.mountpoint {{ '}}' }} (<10% free)"
+      - alert: HighCPU
+        expr: sum(rate(host_cpu_seconds_total{mode!="idle"}[5m])) / count(count by (cpu) (host_cpu_seconds_total)) > 0.9
+        for: 15m
+        labels: {severity: warning, host: dedi}
+        annotations:
+          summary: "Sustained high CPU (>90% for 15m)"
+      - alert: LowMemory
+        expr: host_memory_available_bytes < 5e8
+        for: 10m
+        labels: {severity: warning, host: dedi}
+        annotations:
+          summary: "Low available memory (<500MB)"
+      - alert: ContainerDown
+        expr: cgroups_cgroup_memory_current_bytes{stack!=""} == 0
+        for: 10m
+        labels: {severity: warning, host: dedi}
+        annotations:
+          summary: "Container in {{ '{{' }} $labels.stack {{ '}}' }} looks down"

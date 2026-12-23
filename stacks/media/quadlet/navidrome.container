@@ -1,0 +1,34 @@
+[Unit]
+Description=Navidrome music server
+# /data is a separate filesystem (spec §3.5); this stack must not start without it.
+RequiresMountsFor=/data
+# musefs supplies /music; restart with it so a remount never leaves a stale tree.
+After=musefs.service
+BindsTo=musefs.service
+
+[Container]
+LogDriver=journald
+Image={{ media_navidrome_image }}
+User=0:0
+GroupAdd=keep-groups
+Environment=TZ={{ timezone }}
+Environment=HOME=/data
+Environment=ND_MUSICFOLDER=/music
+Environment=ND_DATAFOLDER=/data
+Environment=ND_LISTENBRAINZ_ENABLED=true
+# Direct to Koito's published port (plain HTTP on the tailnet iface) — avoids in-container
+# DNS/TLS; koito_private_bind_ip resolves to the same tailnet IP Koito publishes on.
+Environment=ND_LISTENBRAINZ_BASEURL=http://{{ koito_private_bind_ip }}:{{ koito_port }}/apis/listenbrainz/1
+PublishPort={{ media_public_bind_ip }}:{{ media_navidrome_port }}:4533/tcp
+Volume=/srv/media/navidrome/data:/data:Z
+Volume={{ media_musefs_mountpoint }}:/music:ro,rslave
+HealthCmd=wget -q -O /dev/null http://localhost:4533/ping
+HealthInterval=30s
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-media.slice
+
+[Install]
+WantedBy=default.target

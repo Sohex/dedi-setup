@@ -1,0 +1,39 @@
+[Unit]
+Description=musefs read-only re-tagging FUSE mount (backs navidrome)
+Documentation=https://github.com/Sohex/musefs
+# Reads backing audio bytes lazily from /data; must not start without it.
+RequiresMountsFor=/data {{ media_musefs_mountpoint }}
+
+[Service]
+Type=simple
+# media's primary group is `users` (umask 022 → 0644). The musefs store under /srv/media/musefs
+# is shared with media-group members (cfutro), so create files group-writable; the setgid store
+# dir tags them group `media`.
+UMask=0002
+# The --user manager does not inherit a login-shell PATH.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+# systemd expands $VAR/${VAR} in Exec lines, so the literal $field template must be escaped
+# as $$ — otherwise $!{beets_path} expands to an empty env var and the mount aborts (rc 2).
+# --skip-on-missing drops tracks whose top-level $!{beets_path} stays unresolved (beets never
+# tagged them) instead of collapsing them under --default-fallback's Unknown bucket.
+ExecStart=/usr/local/bin/musefs mount {{ media_musefs_mountpoint }} \
+  --db {{ media_musefs_db }} \
+  --template '{{ media_musefs_template | replace('$', '$$') }}' \
+  --skip-on-missing \
+  --allow-other
+# Type=simple considers the unit "started" the instant the process forks — BEFORE the FUSE
+# mount is live. navidrome is ordered After= this unit, so gate readiness on a real mount
+# (else navidrome can bind an empty dir at boot). If musefs supports sd_notify, prefer
+# Type=notify and drop this poll (confirm `musefs mount --help` at execution time).
+ExecStartPost=/usr/bin/timeout 30 sh -c 'until mountpoint -q {{ media_musefs_mountpoint }}; do sleep 0.2; done'
+# musefs unmounts cleanly on SIGTERM; fallback unmount if a mount is ever left behind.
+ExecStop=-/usr/bin/fusermount3 -u {{ media_musefs_mountpoint }}
+Restart=on-failure
+RestartSec=10
+# DO NOT add NoNewPrivileges=, any SystemCallFilter=/Restrict*/Protect*/LockPersonality=/
+# MemoryDenyWriteExecute=, ProtectHome=, PrivateMounts=, or MountFlags=private:
+# they either disable the setuid fusermount3 escalation or hide the mount from
+# the rest of the session. This unit cannot be sandboxed. (The scanner can.)
+
+[Install]
+WantedBy=default.target

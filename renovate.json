@@ -1,0 +1,52 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":dependencyDashboard"],
+  "timezone": "Etc/UTC",
+  "pinDigests": true,
+  "enabledManagers": ["custom.regex", "dockerfile", "github-actions", "pre-commit", "ansible-galaxy"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^ansible/inventory/group_vars/all\\.yml$/"],
+      "matchStrings": [
+        "\\w+_image:\\s*(?<depName>[a-z0-9.-]+\\.[a-z]+/[^\\s:@\"]+):(?<currentValue>[^\\s@\"]+)(@(?<currentDigest>sha256:[a-f0-9]+))?"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Consolidate container-image bumps (group_vars pins + Dockerfile bases) into one gated PR.",
+      "matchManagers": ["custom.regex", "dockerfile"],
+      "matchUpdateTypes": ["pin", "digest", "patch", "minor"],
+      "groupName": "container images",
+      "automerge": false
+    },
+    {
+      "description": "Consolidate GitHub Actions bumps; automerge on green CI.",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["pin", "digest", "patch", "minor"],
+      "groupName": "github-actions",
+      "automerge": true
+    },
+    {
+      "description": "Consolidate pre-commit hook bumps; automerge on green CI.",
+      "matchManagers": ["pre-commit"],
+      "matchUpdateTypes": ["pin", "digest", "patch", "minor"],
+      "groupName": "pre-commit hooks",
+      "automerge": true
+    },
+    {
+      "description": "Consolidate ansible-galaxy bumps; automerge on green CI.",
+      "matchManagers": ["ansible-galaxy"],
+      "matchUpdateTypes": ["pin", "digest", "patch", "minor"],
+      "groupName": "ansible-galaxy",
+      "automerge": true
+    },
+    {
+      "description": "Major bumps stay ungrouped (one PR per dep) and gated for review.",
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    }
+  ]
+}

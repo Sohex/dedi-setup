@@ -1,0 +1,6 @@
+---
+# Filesystems the weekly scrub covers. /data is a SEPARATE btrfs (spec §3.2) and
+# may be absent (nofail) after a disk death — btrfs-scrub-all skips it gracefully.
+btrfs_scrub_mounts:
+  - /
+  - /data

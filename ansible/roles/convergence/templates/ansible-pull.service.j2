@@ -1,0 +1,16 @@
+[Unit]
+Description=Converge host from git (ansible-pull)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+OnFailure=notify-fail@%n.service
+
+[Service]
+Type=oneshot
+Environment=REPO_URL={{ repo_url }}
+Environment=REPO_BRANCH={{ repo_branch }}
+Environment=REPO_CHECKOUT_DIR={{ repo_checkout_dir }}
+TimeoutStartSec=30min
+# Snapshot is best-effort (leading '-'): a snapshot hiccup must not block self-healing.
+ExecStartPre=-/usr/local/sbin/btrfs-snap pre-converge {{ snapshot_keep_preconverge }}
+# -E 0: a benign overlap (lock held by an in-flight converge) exits 0, not a false OnFailure.
+ExecStart=/usr/bin/flock -n -E 0 /run/ansible-pull.lock /usr/local/sbin/ansible-pull-run

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Read-only timestamped snapshots of @ and @srv into the snapshot dir, with per-tag retention.
+# Usage: btrfs-snap <tag> <keep>
+set -euo pipefail
+tag="${1:?tag required}"; keep="${2:?keep required}"
+snapdir="/.snapshots"
+ts="$(date +%Y%m%d-%H%M%S)"
+
+declare -A mounts=( ["@"]="/" ["@srv"]="/srv" )
+for name in "@" "@srv"; do
+  src="${mounts[$name]}"
+  btrfs subvolume snapshot -r "$src" "${snapdir}/${name}.${tag}.${ts}"
+done
+
+# Retention: keep the newest $keep per (name, tag).
+for name in "@" "@srv"; do
+  # shellcheck disable=SC2012
+  ls -1d "${snapdir}/${name}.${tag}."* 2>/dev/null | sort | head -n "-${keep}" | while read -r old; do
+    btrfs subvolume delete "$old"
+  done
+done

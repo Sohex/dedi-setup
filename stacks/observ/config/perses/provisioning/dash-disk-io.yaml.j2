@@ -1,0 +1,121 @@
+{% raw %}
+kind: Dashboard
+metadata:
+  name: disk-io
+  project: dedi
+spec:
+  display:
+    name: Storage
+  duration: 1h
+  panels:
+    read:
+      kind: Panel
+      spec:
+        display: {name: Read throughput (bytes/s) — sda, sdb, md127}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend: {position: bottom}
+            yAxis: {format: {unit: "bytes/sec"}}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'rate(host_disk_read_bytes_total{device=~"sd[ab]|md127"}[5m])'
+                  seriesNameFormat: '{{device}}'
+    write:
+      kind: Panel
+      spec:
+        display: {name: Write throughput (bytes/s) — sda, sdb, md127}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend: {position: bottom}
+            yAxis: {format: {unit: "bytes/sec"}}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'rate(host_disk_written_bytes_total{device=~"sd[ab]|md127"}[5m])'
+                  seriesNameFormat: '{{device}}'
+    reads:
+      kind: Panel
+      spec:
+        display: {name: Read IOPS}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend: {position: bottom}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'rate(host_disk_reads_completed_total{device=~"sd[ab]|md127"}[5m])'
+                  seriesNameFormat: '{{device}}'
+    writes:
+      kind: Panel
+      spec:
+        display: {name: Write IOPS}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend: {position: bottom}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'rate(host_disk_writes_completed_total{device=~"sd[ab]|md127"}[5m])'
+                  seriesNameFormat: '{{device}}'
+    fsused:
+      kind: Panel
+      spec:
+        display: {name: Filesystem used}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend: {position: bottom}
+            yAxis: {format: {unit: "percent-decimal"}, min: 0, max: 1}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'host_filesystem_used_ratio'
+                  seriesNameFormat: '{{mountpoint}}'
+    fsfree:
+      kind: Panel
+      spec:
+        display: {name: Filesystem free}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend: {position: bottom}
+            yAxis: {format: {unit: bytes}}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'host_filesystem_free_bytes'
+                  seriesNameFormat: '{{mountpoint}}'
+  layouts:
+    - kind: Grid
+      spec:
+        items:
+          - {x: 0, y: 0, width: 12, height: 8, content: {$ref: '#/spec/panels/read'}}
+          - {x: 12, y: 0, width: 12, height: 8, content: {$ref: '#/spec/panels/write'}}
+          - {x: 0, y: 8, width: 12, height: 8, content: {$ref: '#/spec/panels/reads'}}
+          - {x: 12, y: 8, width: 12, height: 8, content: {$ref: '#/spec/panels/writes'}}
+          - {x: 0, y: 16, width: 12, height: 8, content: {$ref: '#/spec/panels/fsused'}}
+          - {x: 12, y: 16, width: 12, height: 8, content: {$ref: '#/spec/panels/fsfree'}}
+{% endraw %}

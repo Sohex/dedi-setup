@@ -1,0 +1,21 @@
+[Unit]
+Description=vmalert (alerting + recording rules)
+
+[Container]
+Image={{ observ_vmalert_image }}
+LogDriver=journald
+Network=observ.network
+NetworkAlias=vmalert
+Volume=/srv/observ/vmalert/rules:/rules:ro,Z
+Exec=--datasource.url=http://victoriametrics:8428 --remoteWrite.url=http://victoriametrics:8428 --notifier.url=http://vmalert-ntfy:{{ observ_alertshim_port }} --rule=/rules/*.yml --httpListenAddr=:8880
+PublishPort=127.0.0.1:{{ observ_vmalert_port }}:8880/tcp
+# No HealthCmd: the vmalert image is distroless (no shell/wget). Restart=always covers
+# liveness; host-side `curl /health` (asserted below) covers function.
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-observ.slice
+
+[Install]
+WantedBy=default.target

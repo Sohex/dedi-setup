@@ -1,0 +1,15 @@
+module.exports = {
+  platform: 'github',
+  repositories: ['{{ renovate_repo }}'],
+  onboarding: false,
+  requireConfig: 'optional',
+  autodiscover: false,
+  hostRules: [
+    {
+      hostType: 'docker',
+      matchHost: 'docker.io',
+      username: '{{ dockerhub_username }}',
+      password: process.env.DOCKER_HUB_TOKEN,
+    },
+  ],
+};

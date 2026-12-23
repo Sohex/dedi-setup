@@ -1,0 +1,22 @@
+[Unit]
+Description=LLDAP
+After=redis.service
+
+[Container]
+LogDriver=journald
+Image={{ edge_lldap_image }}
+Network=edge.network
+NetworkAlias=lldap
+EnvironmentFile=/srv/edge/edge.env
+EnvironmentFile=/srv/edge/lldap/lldap.env
+Volume=/srv/edge/lldap/data:/data:Z
+PublishPort={{ edge_private_bind_ip }}:17170:17170/tcp
+HealthCmd=/app/lldap healthcheck
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-edge.slice
+
+[Install]
+WantedBy=default.target

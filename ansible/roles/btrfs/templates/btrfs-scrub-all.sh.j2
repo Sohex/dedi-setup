@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Managed by Ansible (btrfs role). Scrub every configured btrfs mount that is
+# currently mounted. /data may be absent (degraded/replaced disk, nofail) — skip it then.
+set -uo pipefail
+rc=0
+for m in {{ btrfs_scrub_mounts | join(' ') }}; do
+  if findmnt -t btrfs -no TARGET "$m" >/dev/null 2>&1; then
+    echo "scrubbing $m"
+    /usr/bin/btrfs scrub start -B "$m" || rc=1
+  else
+    echo "skip $m (not a mounted btrfs)"
+  fi
+done
+exit $rc

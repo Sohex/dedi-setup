@@ -1,0 +1,144 @@
+{
+	email {{ proxy_email }}
+	admin localhost:2019
+	auto_https disable_redirects
+	# No global acme_dns: the per-site (tls_config) snippet sets the deSEC DNS challenge (or
+	# internal CA in tests), which is sufficient and avoids configuring the issuer twice.
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+(tls_config) {
+{% if proxy_use_internal_tls | bool %}
+	tls internal
+{% else %}
+	tls {
+		dns desec {
+			token "{env.DESEC_TOKEN}"
+		}
+		propagation_delay 120s
+	}
+{% endif %}
+}
+
+(security_headers) {
+	# defer so these win over any header the proxied app sets itself.
+	header {
+		defer
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "SAMEORIGIN"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+}
+
+# Optional: protect a route with Authelia forward-auth. Unused on day one; the private tier is
+# gated by Tailscale membership (spec §8). The address below is a PLACEHOLDER — Authelia currently
+# only listens on the edge Podman network, not the host. Before importing this snippet, the edge
+# stack must publish Authelia's :9091 on the tailnet IP and the int.futro.dev cookie domain must be
+# configured; update this address to wherever Authelia is then reachable from the host.
+(authelia_forward_auth) {
+	forward_auth {{ edge_private_bind_ip }}:9091 {
+		uri /api/authz/forward-auth
+		copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
+	}
+}
+
+https://{{ proxy_wildcard_domain }}:443 {
+	bind {{ proxy_listen_ip }}
+	import tls_config
+	import security_headers
+	log {
+		output file /var/log/caddy/access.log
+		format json
+	}
+	encode zstd gzip
+
+	@lldap host {{ edge_lldap_domain }}
+	handle @lldap {
+		# Moved here from the edge Caddy. lldap publishes 17170 on the tailnet IP; the
+		# host-networked proxy reaches it directly.
+		reverse_proxy {{ edge_private_bind_ip }}:17170
+	}
+
+	@vault host {{ vault_domain }}
+	handle @vault {
+		reverse_proxy {{ vault_bind_ip }}:{{ vault_port }}
+	}
+
+	# Perses' static server serves JS/CSS as text/plain; with nosniff (security_headers)
+	# the browser refuses to execute the bundle → infinite loading screen. Override the
+	# Content-Type, deferred so it wins over the upstream value at response-write time.
+	@perses_js {
+		host {{ observ_perses_domain }}
+		path *.js
+	}
+	@perses_css {
+		host {{ observ_perses_domain }}
+		path *.css
+	}
+	header @perses_js {
+		defer
+		Content-Type "text/javascript; charset=utf-8"
+	}
+	header @perses_css {
+		defer
+		Content-Type "text/css; charset=utf-8"
+	}
+
+	@perses host {{ observ_perses_domain }}
+	handle @perses {
+		reverse_proxy {{ observ_private_bind_ip }}:{{ observ_perses_port }}
+	}
+
+	@goaccess host {{ observ_goaccess_domain }}
+	handle @goaccess {
+		reverse_proxy {{ observ_private_bind_ip }}:{{ observ_goaccess_port }}
+	}
+
+	@gatus host {{ observ_gatus_domain }}
+	handle @gatus {
+		reverse_proxy {{ observ_private_bind_ip }}:{{ observ_gatus_port }}
+	}
+
+	@grafito host {{ observ_grafito_domain }}
+	handle @grafito {
+		reverse_proxy {{ observ_private_bind_ip }}:{{ observ_grafito_port }}
+	}
+
+	@glance host {{ observ_glance_domain }}
+	handle @glance {
+		reverse_proxy {{ observ_private_bind_ip }}:{{ observ_glance_port }}
+	}
+
+	@ntfy host {{ observ_ntfy_domain }}
+	handle @ntfy {
+		reverse_proxy {{ observ_private_bind_ip }}:{{ observ_ntfy_port }}
+	}
+
+	@exercise host {{ exercise_domain }}
+	handle @exercise {
+		reverse_proxy {{ exercise_bind_ip }}:{{ exercise_port }}
+	}
+
+	@zot host {{ cicd_zot_domain }}
+	handle @zot {
+		reverse_proxy {{ cicd_private_bind_ip }}:{{ cicd_zot_port }}
+	}
+
+	@forgejo host {{ forge_domain }}
+	handle @forgejo {
+		reverse_proxy {{ forge_private_bind_ip }}:{{ forge_http_port }}
+	}
+
+	@koito host {{ koito_domain }}
+	handle @koito {
+		reverse_proxy {{ koito_private_bind_ip }}:{{ koito_port }}
+	}
+
+	handle {
+		abort
+	}
+}

@@ -1,0 +1,4 @@
+---
+tailscale_hostname: dedi
+tailscale_tags: tag:server
+tailscale_extra_args: "--ssh=false --accept-routes=false"

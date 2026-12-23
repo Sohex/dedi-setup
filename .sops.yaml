@@ -1,0 +1,13 @@
+---
+# Recipients that can decrypt secrets/*.sops.yaml.
+# Replace these placeholders with your own age public keys (e.g. workstation YubiKey,
+# offline backup key, and on-box host key generated during bootstrap), then run
+# `make secrets-rekey`.
+creation_rules:
+  - path_regex: secrets/.*\.sops\.ya?ml$
+    key_groups:
+      - age:
+          - age1replace_with_workstation_key_0000000000000000000000000000000000
+          - age1replace_with_offline_backup_key_0000000000000000000000000000000
+          # Box key (generated on-box at bootstrap) — lets the host decrypt at converge.
+          - age1replace_with_host_key_00000000000000000000000000000000000000000

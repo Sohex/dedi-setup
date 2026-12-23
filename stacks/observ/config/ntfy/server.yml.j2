@@ -1,0 +1,7 @@
+# Managed by Ansible (observ stack). Self-hosted ntfy, tailnet-only.
+base-url: "https://{{ observ_ntfy_domain }}"
+listen-http: ":{{ observ_ntfy_port }}"
+behind-proxy: true
+cache-file: "/var/lib/ntfy/cache.db"
+auth-file: "/var/lib/ntfy/auth.db"
+auth-default-access: "deny-all"

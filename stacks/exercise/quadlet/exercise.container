@@ -1,0 +1,18 @@
+[Unit]
+Description=Exercise tracker
+
+[Container]
+LogDriver=journald
+Image={{ exercise_image }}
+PublishPort={{ exercise_bind_ip }}:{{ exercise_port }}:5000/tcp
+Volume=/srv/exercise/data:/data:Z
+HealthCmd=["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:5000/health').status==200 else 1)"]
+HealthInterval=30s
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-exercise.slice
+
+[Install]
+WantedBy=default.target

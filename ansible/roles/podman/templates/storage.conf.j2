@@ -1,0 +1,11 @@
+# Managed by Ansible (podman role) — relocate this user's rootless graphroot onto @containers.
+[storage]
+driver = "overlay"
+graphroot = "{{ podman_containers_subvol_mount }}/{{ podman_user.name }}/storage"
+runroot = "/run/user/{{ podman_user.uid }}/containers"
+[storage.options.overlay]
+{% if podman_user.name not in podman_media_pipeline_users %}
+mount_program = "/usr/bin/fuse-overlayfs"
+{% else %}
+# Media users use the kernel's native rootless overlay (no mount_program).
+{% endif %}

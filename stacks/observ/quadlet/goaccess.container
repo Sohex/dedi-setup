@@ -1,0 +1,20 @@
+[Unit]
+Description=GoAccess futro.dev report generator (oneshot)
+
+[Container]
+Image={{ observ_goaccess_image }}
+LogDriver=journald
+# Keep observ's host supplementary groups (caddylog gid 3014) so the container can read
+# the 0640 root:caddylog apex log. Runs as container-root = host observ; no group dropping.
+GroupAdd=keep-groups
+Volume=/srv/caddy-logs:/logs:ro,z
+Volume=/srv/observ/goaccess/goaccess.conf:/goaccess.conf:ro,Z
+Volume=/srv/observ/goaccess/db:/db:Z
+Volume=/srv/observ/goaccess/html:/html:Z
+Exec=--config-file=/goaccess.conf /logs/futro.dev.log
+NoNewPrivileges=true
+
+[Service]
+Type=oneshot
+TimeoutStartSec=300
+Slice=stack-observ.slice

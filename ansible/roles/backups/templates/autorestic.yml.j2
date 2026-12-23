@@ -1,0 +1,16 @@
+version: 2
+
+backends:
+  wasabi:
+    type: s3
+    path: "s3.{{ wasabi_region }}.wasabisys.com/{{ wasabi_bucket }}/srv"
+
+locations:
+  srv:
+    from: "{{ backups_snapshot_path }}"
+    to: wasabi
+    options:
+      forget:
+        keep-daily: {{ backup_retention_daily }}
+        keep-weekly: {{ backup_retention_weekly }}
+        keep-monthly: {{ backup_retention_monthly }}

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Pre-push guard: run the full lint suite before pushing to main.
+# Installed into .git/hooks/pre-push by `make setup`.
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+
+protected_ref="refs/heads/main"
+push_to_main=0
+
+# git feeds "<local_ref> <local_sha> <remote_ref> <remote_sha>" lines on stdin.
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  if [[ "$remote_ref" == "$protected_ref" ]]; then
+    push_to_main=1
+  fi
+done
+
+if [[ "$push_to_main" -eq 0 ]]; then
+  exit 0
+fi
+
+echo "pre-push: pushing to main — running 'make lint'..."
+if ! make lint; then
+  echo "pre-push: lint failed — aborting push to main." >&2
+  exit 1
+fi
+exit 0

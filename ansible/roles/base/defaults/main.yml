@@ -1,0 +1,16 @@
+---
+base_packages:
+  - chrony
+  - systemd-zram-generator
+  - unattended-upgrades
+  - needrestart
+  - btrfs-progs
+  - mdadm
+  - curl
+  - ca-certificates
+  - acl
+  - python3
+base_swappiness: 150
+base_vfs_cache_pressure: 50
+base_journald_max_use: 500M
+base_reboot_time: "04:00"

@@ -1,0 +1,28 @@
+[Unit]
+Description=Blocky DNS
+After=network-online.target
+
+[Container]
+LogDriver=journald
+Image={{ dns_image }}
+Network=dns.network
+# Bind the host's chosen address:53 (tailnet IP on the box; loopback in tests). The host's
+# resolved stub stays on 127.0.0.53, so the two coexist.
+PublishPort={{ blocky_listen_ip }}:53:53/udp
+PublishPort={{ blocky_listen_ip }}:53:53/tcp
+PublishPort=[{{ blocky_listen_ipv6 }}]:53:53/udp
+PublishPort=[{{ blocky_listen_ipv6 }}]:53:53/tcp
+Volume=/srv/dns/blocky.yml:/app/config.yml:ro,Z
+# JSON-array (exec) form: the blocky image is built from scratch with no shell, so the
+# string form (which podman runs via /bin/sh -c) always fails. Run the binary directly.
+HealthCmd=["/app/blocky", "healthcheck"]
+HealthInterval=30s
+NoNewPrivileges=true
+AddCapability=NET_BIND_SERVICE
+
+[Service]
+Restart=always
+Slice=stack-dns.slice
+
+[Install]
+WantedBy=default.target

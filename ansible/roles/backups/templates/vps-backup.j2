@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Managed by Ansible (backups role). Consistent backup of /srv to Wasabi.
+set -euo pipefail
+
+# Sourcing the env file exports every credential alias restic/autorestic need
+# (AUTORESTIC_WASABI_*, AWS_*, RESTIC_PASSWORD) plus HC_BACKUP_URL. `set -a` makes them
+# environment vars so child processes (autorestic → restic) inherit them.
+set -a
+# shellcheck disable=SC1090
+source "{{ backups_env_file }}"
+set +a
+
+SNAP="{{ backups_snapshot_path }}"
+CONF="{{ backups_autorestic_config }}"
+
+# Always release the throwaway snapshot, even if the backup fails partway (so it doesn't pin space).
+trap 'btrfs subvolume delete "$SNAP" 2>/dev/null || true' EXIT
+
+# Dumps run as root (the whole script already does). We can't dump as the owning
+# stack user because some stacks run their container as a non-root user internally
+# (e.g. LLDAP), so the DB file is owned by a mapped subuid the host stack user
+# cannot read; root reads any DB regardless of the userns mapping.
+dump_db() {
+  local db="$1" dump="$2" dir
+  if [ ! -f "$db" ]; then
+    echo "skip (absent): $db"
+    return 0
+  fi
+  dir="$(dirname "$dump")"
+  install -d -m 700 "$dir"
+  sqlite3 "$db" ".backup '$dump'"
+  echo "dumped: $db -> $dump"
+}
+
+# 1. Consistent SQLite dumps (skip absent DBs).
+{% for d in backup_sqlite_dumps %}
+dump_db "{{ d.db }}" "{{ d.dump }}"
+{% endfor %}
+
+# 2. Read-only snapshot of @srv at a FIXED path (so autorestic's static `from:` works).
+btrfs subvolume delete "$SNAP" 2>/dev/null || true
+btrfs subvolume snapshot -r /srv "$SNAP"
+
+# 3. Back up + prune via autorestic.
+autorestic -c "$CONF" backup -l srv
+autorestic -c "$CONF" forget -l srv --prune
+
+# 4. Ping the dead-man's-switch on success only (the EXIT trap releases the snapshot).
+if [ -n "${HC_BACKUP_URL:-}" ]; then
+  curl -fsS --max-time 15 "$HC_BACKUP_URL" >/dev/null || true
+fi
+echo "backup complete"

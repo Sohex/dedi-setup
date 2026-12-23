@@ -1,0 +1,67 @@
+---
+- name: Install FUSE userspace tools (fusermount3)
+  ansible.builtin.apt:
+    name: fuse3
+    state: present
+    update_cache: true
+
+- name: Allow --allow-other FUSE mounts (user_allow_other)
+  ansible.builtin.lineinfile:
+    path: /etc/fuse.conf
+    regexp: '^#?\s*user_allow_other'
+    line: user_allow_other
+    state: present
+
+- name: Download musefs (musl static, pinned)
+  ansible.builtin.get_url:
+    url: "https://github.com/Sohex/musefs/releases/download/\
+      v{{ musefs_version }}/musefs-{{ musefs_version }}-x86_64-unknown-linux-musl.tar.gz"
+    dest: "/usr/local/lib/musefs-{{ musefs_version }}.tar.gz"
+    mode: "0644"
+    checksum: "sha256:{{ musefs_musl_sha256 }}"
+  register: musefs_download
+
+# The release tarball contains a single top-level `musefs` binary (no wrapping dir).
+- name: Extract musefs binary # noqa: no-handler
+  ansible.builtin.unarchive:
+    src: "/usr/local/lib/musefs-{{ musefs_version }}.tar.gz"
+    dest: /usr/local/bin
+    remote_src: true
+    extra_opts: [musefs]
+    mode: "0755"
+    owner: root
+    group: root
+  when: musefs_download is changed
+
+- name: Ensure musefs binary is present and executable
+  ansible.builtin.file:
+    path: /usr/local/bin/musefs
+    mode: "0755"
+    owner: root
+    group: root
+
+# musefs has no --version flag; `--help` exits 0 and proves the (musl-static) binary runs on the host.
+- name: Verify the musefs binary runs
+  ansible.builtin.command: /usr/local/bin/musefs --help
+  register: musefs_help_check
+  changed_when: false
+
+# Detect a live mount via findmnt (reads /proc mountinfo) — root cannot stat THROUGH the
+# mount itself: musefs mounts allow_other (not allow_root), so root gets EACCES on the
+# mountpoint while it's mounted, which makes the file task below fail with EEXIST.
+- name: Check whether the musefs mountpoint is already mounted
+  ansible.builtin.command: "findmnt --noheadings {{ media_musefs_mountpoint }}"
+  register: musefs_mountpoint_mounted
+  changed_when: false
+  failed_when: false
+
+# Only manage the bare directory when NOT mounted (first converge / after a stop). While the
+# FUSE mount is live, the underlying dir is unreachable to root and must be left untouched.
+- name: Create the musefs mountpoint (under media's home; AppArmor only permits $HOME/**)
+  ansible.builtin.file:
+    path: "{{ media_musefs_mountpoint }}"
+    state: directory
+    owner: media
+    group: media
+    mode: "0750"
+  when: musefs_mountpoint_mounted.rc != 0

@@ -1,0 +1,20 @@
+[Unit]
+Description=GoAccess report server (Static Web Server)
+
+[Container]
+Image={{ observ_goaccess_web_image }}
+LogDriver=journald
+Volume=/srv/observ/goaccess/html:/public:ro,Z
+Exec=--root /public --port {{ observ_goaccess_port }} --host 0.0.0.0
+PublishPort={{ observ_private_bind_ip }}:{{ observ_goaccess_port }}:{{ observ_goaccess_port }}/tcp
+# No HealthCmd: the SWS image is FROM scratch (static binary only, no shell/wget), so a
+# health probe can't exec — same reason edge's site.container omits one. Restart=always
+# covers liveness; the host-side curl assert covers function.
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-observ.slice
+
+[Install]
+WantedBy=default.target

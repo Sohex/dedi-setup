@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Managed by Ansible (btrfs role). Called by `mdadm --monitor` on array events.
+# Args: $1=event (e.g. Fail, DegradedArray, SpareActive), $2=md device, [$3=component]
+set -uo pipefail
+event="${1:-?}"; dev="${2:-?}"; comp="${3:-}"
+prio=default
+case "$event" in Fail*|Degraded*) prio=high;; esac
+/usr/local/sbin/notify-ntfy "mdadm: ${event} ${dev} ${comp}" "$prio"

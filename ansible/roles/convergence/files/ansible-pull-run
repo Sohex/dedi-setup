@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Pull main and converge locally. Invoked by ansible-pull.service under flock.
+#
+# ansible-pull runs site.yml with the checked-out ansible.cfg, but the vendored collections
+# dir is gitignored (empty after clone). site.yml needs community.general / ansible.posix /
+# community.sops, so we install the collections to an out-of-checkout path and point ansible
+# at it via ANSIBLE_COLLECTIONS_PATH (which `ansible-pull --purge` cannot wipe). A shallow
+# fetch first makes requirements.yml available before the playbook runs.
+set -euo pipefail
+export SOPS_AGE_KEY_FILE=/etc/ansible/age/box.key
+export GIT_SSH_COMMAND="ssh -i /etc/ansible/keys/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+export ANSIBLE_CONFIG="${REPO_CHECKOUT_DIR}/ansible.cfg"
+export ANSIBLE_COLLECTIONS_PATH=/var/lib/ansible/collections
+
+if [ -d "${REPO_CHECKOUT_DIR}/.git" ]; then
+  git -C "${REPO_CHECKOUT_DIR}" remote set-url origin "${REPO_URL}"
+  git -C "${REPO_CHECKOUT_DIR}" fetch --depth=1 origin "${REPO_BRANCH}"
+  git -C "${REPO_CHECKOUT_DIR}" reset --hard FETCH_HEAD
+else
+  git clone --depth=1 --branch "${REPO_BRANCH}" "${REPO_URL}" "${REPO_CHECKOUT_DIR}"
+fi
+
+ansible-galaxy collection install -r "${REPO_CHECKOUT_DIR}/requirements.yml" \
+  -p "${ANSIBLE_COLLECTIONS_PATH}"
+
+exec ansible-pull \
+  --url "${REPO_URL}" \
+  --checkout "${REPO_BRANCH}" \
+  --directory "${REPO_CHECKOUT_DIR}" \
+  --purge \
+  --accept-host-key \
+  ansible/playbooks/site.yml

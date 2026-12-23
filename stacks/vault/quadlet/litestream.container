@@ -1,0 +1,21 @@
+[Unit]
+Description=Litestream (Vaultwarden DB replication)
+After=vaultwarden.service
+Requires=vaultwarden.service
+
+[Container]
+LogDriver=journald
+Image={{ vault_litestream_image }}
+Pod=vault.pod
+EnvironmentFile=/srv/vault/vault.env
+Volume=/srv/vault/data:/data:Z
+Volume=/srv/vault/litestream.yml:/etc/litestream.yml:ro,Z
+Exec=replicate -config /etc/litestream.yml
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-vault.slice
+
+[Install]
+WantedBy=default.target

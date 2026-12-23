@@ -1,0 +1,55 @@
+# Managed by Ansible (observ stack). Landing dashboard linking the observ tools + services.
+# Bookmarks are plain links (opened by your browser, so public futro.dev names work). The monitor
+# widget polls from inside this rootless (pasta) container, which cannot reach the box's own public
+# IP — so it only checks internal *.int.futro.dev names (public reachability needs an external probe).
+server:
+  host: 0.0.0.0
+  port: {{ observ_glance_port }}
+
+pages:
+  - name: Home
+    columns:
+      - size: small
+        widgets:
+          - type: bookmarks
+            groups:
+              - title: Observability
+                links:
+                  - title: Metrics (Perses)
+                    url: https://{{ observ_perses_domain }}
+                  - title: Gatus
+                    url: https://{{ observ_gatus_domain }}
+                  - title: Logs (Grafito)
+                    url: https://{{ observ_grafito_domain }}
+                  - title: ntfy
+                    url: https://{{ observ_ntfy_domain }}
+              - title: Services
+                links:
+                  - title: Vault
+                    url: https://{{ vault_domain }}
+                  - title: LLDAP
+                    url: https://{{ edge_lldap_domain }}
+              - title: Public
+                links:
+                  - title: Jellyfin
+                    url: https://jellyfin.{{ public_domain }}
+                  - title: Navidrome
+                    url: https://navidrome.{{ public_domain }}
+                  - title: Auth
+                    url: https://auth.{{ public_domain }}
+      - size: full
+        widgets:
+          - type: monitor
+            title: Uptime
+            sites:
+              - title: Vault
+                url: https://{{ vault_domain }}
+              - title: LLDAP
+                url: https://{{ edge_lldap_domain }}
+              - title: Metrics (Perses)
+                url: https://{{ observ_perses_domain }}
+              - title: Logs (Grafito)
+                url: https://{{ observ_grafito_domain }}
+              - title: ntfy
+                url: https://{{ observ_ntfy_domain }}
+                check-url: https://{{ observ_ntfy_domain }}/v1/health

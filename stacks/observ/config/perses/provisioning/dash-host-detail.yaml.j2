@@ -1,0 +1,98 @@
+{% raw %}
+kind: Dashboard
+metadata:
+  name: host-detail
+  project: dedi
+spec:
+  display:
+    name: Host detail
+  duration: 1h
+  panels:
+    cpu:
+      kind: Panel
+      spec:
+        display: {name: CPU usage by mode (cores)}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend: {position: bottom}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'sum by (mode) (rate(host_cpu_seconds_total{mode!="idle"}[5m]))'
+                  seriesNameFormat: '{{mode}}'
+    load:
+      kind: Panel
+      spec:
+        display: {name: Load average}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend: {position: bottom}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec: {query: 'host_load1', seriesNameFormat: '1m'}
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec: {query: 'host_load5', seriesNameFormat: '5m'}
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec: {query: 'host_load15', seriesNameFormat: '15m'}
+    memory:
+      kind: Panel
+      spec:
+        display: {name: Memory}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend: {position: bottom}
+            yAxis: {format: {unit: bytes}}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec: {query: 'host_memory_used_bytes', seriesNameFormat: 'used'}
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec: {query: 'host_memory_cached_bytes', seriesNameFormat: 'cached'}
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec: {query: 'host_memory_available_bytes', seriesNameFormat: 'available'}
+    swap:
+      kind: Panel
+      spec:
+        display: {name: Swap used}
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            yAxis: {format: {unit: bytes}}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec: {query: 'host_memory_swap_used_bytes', seriesNameFormat: 'swap'}
+  layouts:
+    - kind: Grid
+      spec:
+        items:
+          - {x: 0, y: 0, width: 12, height: 8, content: {$ref: '#/spec/panels/cpu'}}
+          - {x: 12, y: 0, width: 12, height: 8, content: {$ref: '#/spec/panels/load'}}
+          - {x: 0, y: 8, width: 12, height: 8, content: {$ref: '#/spec/panels/memory'}}
+          - {x: 12, y: 8, width: 12, height: 8, content: {$ref: '#/spec/panels/swap'}}
+{% endraw %}

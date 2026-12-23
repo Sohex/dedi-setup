@@ -1,0 +1,27 @@
+[Unit]
+Description=Perses (dashboards-as-code)
+
+[Container]
+Image={{ observ_perses_image }}
+LogDriver=journald
+Network=observ.network
+NetworkAlias=perses
+# Image runs as USER=nobody, which can't write the observ-owned /perses/data bind mount
+# (rootless subuid ownership). Run as container-root = host observ (grafito pattern) so it owns it.
+User=0:0
+Volume=/srv/observ/perses/config.yaml:/perses/config.yaml:ro,Z
+Volume=/srv/observ/perses/provisioning:/perses/provisioning:ro,Z
+Volume=/srv/observ/perses/data:/perses/data:Z
+Exec=--config=/perses/config.yaml --web.listen-address=:8080
+PublishPort={{ observ_private_bind_ip }}:{{ observ_perses_port }}:8080/tcp
+# No HealthCmd until confirmed: probe tooling/health path in the image is unverified.
+# Restart=always covers liveness; host-side curl asserts cover function.
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-observ.slice
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target

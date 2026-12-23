@@ -1,0 +1,17 @@
+---
+podman_packages:
+  - podman
+  - uidmap
+  - slirp4netns
+  - fuse-overlayfs
+  - skopeo
+podman_media_group: media
+podman_media_gid: 3000
+podman_media_pipeline_users: [media]
+# Human admins given the media group so they can read/write the shared /data tree by hand.
+podman_media_admin_users: [cfutro]
+# Shared group for the futro.dev apex access log: edge (Caddy) writes it, observ
+# (Vector + GoAccess) reads it, via /srv/caddy-logs outside both private trees.
+podman_caddylog_group: caddylog
+podman_caddylog_gid: 3014
+podman_containers_subvol_mount: /mnt/containers

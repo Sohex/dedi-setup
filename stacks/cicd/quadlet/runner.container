@@ -1,0 +1,29 @@
+[Unit]
+Description=Forgejo Actions runner
+Requires=podman.socket
+After=podman.socket
+
+[Container]
+LogDriver=journald
+Image={{ cicd_runner_image }}
+# In-container root == host cicd in the rootless userns: required to connect to the
+# cicd-owned podman socket (the image's default uid 1000 maps to a subuid that
+# can't), and it keeps /srv/cicd/runner plain cicd-owned (ordinary state_dirs).
+User=0:0
+Volume=/srv/cicd/runner:/data:Z
+Volume=/srv/cicd/runner-config:/etc/runner:ro,Z
+# Mounted at its own host path so config.yml's docker_host URL is valid both inside
+# this container and as a host path for job-container socket mounts (see Task 4).
+Volume=%t/podman/podman.sock:/run/user/{{ cicd_uid }}/podman/podman.sock
+Exec=forgejo-runner daemon --config /etc/runner/config.yml
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+# Tempers the retry loop when the connection can't authenticate (converge-test VM's
+# fake credentials; forge briefly down on dedi) without start-rate-limit churn.
+RestartSec=10
+Slice=stack-cicd.slice
+
+[Install]
+WantedBy=default.target

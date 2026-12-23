@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Apply a CANDIDATE nftables ruleset behind a timed auto-revert, promoting it to the live
+# on-disk config only after a sanity check passes. Usage: nft-apply-guarded /path/to/candidate.nft
+#
+# Safety design:
+#   - The backup begins with `flush ruleset`, so the scheduled revert RESTORES the previous
+#     state instead of merging into a possibly-broken candidate.
+#   - The candidate is promoted to /etc/nftables.conf only AFTER it loads and a source-restricted
+#     SSH accept rule is confirmed live — so a reboot during the revert window can't load a
+#     lockout ruleset (the on-disk file is still the last-known-good until promotion).
+set -euo pipefail
+new="${1:?candidate ruleset path required}"
+live="/etc/nftables.conf"
+backup="/run/nftables.prev.nft"
+
+# Self-restoring snapshot of the currently-live ruleset (note the leading flush).
+{ echo "flush ruleset"; nft list ruleset; } > "$backup"
+
+# Schedule an unconditional restore in 120s; cancelled below iff the apply is sane.
+systemd-run --quiet --unit=nft-revert --on-active=120 /usr/sbin/nft -f "$backup"
+
+if ! nft -f "$new"; then
+  echo "apply failed; revert is scheduled" >&2
+  exit 1
+fi
+
+# Sanity: a source-restricted SSH accept rule must be live (admin access preserved).
+if nft list ruleset | grep -qE 'saddr .* tcp dport 22 accept'; then
+  install -m 0600 "$new" "$live"   # promote to disk only after the live ruleset is sane
+  systemctl stop nft-revert.timer 2>/dev/null || true
+  systemctl reset-failed nft-revert.timer 2>/dev/null || true
+  echo "applied; revert cancelled; promoted to $live"
+else
+  echo "sanity check failed; leaving revert scheduled" >&2
+  exit 1
+fi

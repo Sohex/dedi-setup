@@ -1,0 +1,48 @@
+---
+# In the converge-test VM, SSH arrives over QEMU user-net, not Tailscale.
+admin_ssh_cidr: "{{ '10.0.2.0/24' if (target_is_test_vm | default(false) | bool) else '100.64.0.0/10' }}"
+# Tailscale's IPv6 ULA range — allows SSH reaching the box over its tailnet v6 address.
+tailnet_v6_cidr: fd7a:115c:a1e0::/48
+public_tcp_ports: [80, 443]
+# HTTP/3 (QUIC) runs over UDP/443; without this the edge advertises h3 via Alt-Svc
+# but inbound QUIC is dropped and every client silently falls back to h2.
+public_udp_ports: [443]
+tailscale_hostname: dedi
+tailscale_tags: tag:server
+# Blocky binds this address:53 — the box's tailnet IP, so it serves the tailnet without
+# colliding with systemd-resolved's 127.0.0.53 stub. The converge-test VM overrides this to
+# 127.0.0.1 (it has no tailnet address).
+blocky_listen_ip: "{{ '127.0.0.1' if (target_is_test_vm | default(false) | bool) else '100.64.0.10' }}"
+blocky_listen_ipv6: "{{ '::1' if (target_is_test_vm | default(false) | bool) else 'fd7a:115c:a1e0::1' }}"
+# Edge Caddy publishes 80/443 on the public NIC only (was 0.0.0.0). The converge-test VM overrides
+# this via -e (see provisioning/test/converge-test.sh), so no test-VM ternary is needed here.
+edge_public_bind_ip: "{{ public_ip }}"
+# Private Caddy publishes only on the tailnet address. The converge-test VM uses loopback.
+edge_private_bind_ip: "{{ '127.0.0.1' if (target_is_test_vm | default(false) | bool) else '100.64.0.10' }}"
+
+# Private Caddy listens on the tailnet address (loopback in the converge-test VM).
+proxy_listen_ip: "{{ '127.0.0.1' if (target_is_test_vm | default(false) | bool) else '100.64.0.10' }}"
+# Use Caddy's internal CA in the test VM (the deSEC token there is fake, so wildcard DNS-01 fails);
+# the real box issues a valid *.int.futro.dev wildcard via deSEC DNS-01.
+proxy_use_internal_tls: "{{ target_is_test_vm | default(false) | bool }}"
+
+# Media streaming (Jellyfin/Navidrome) publishes here; the public edge Caddy reverse-proxies to it.
+# Tailnet IP on the real box, loopback in the converge-test VM (unreachable from the edge container
+# there — acceptable, public streaming is not exercised in the VM).
+media_public_bind_ip: "{{ '127.0.0.1' if (target_is_test_vm | default(false) | bool) else '100.64.0.10' }}"
+# Vaultwarden publishes only on the tailnet address (loopback in the converge-test VM); the
+# host-networked proxy Caddy reaches it directly.
+vault_bind_ip: "{{ '127.0.0.1' if (target_is_test_vm | default(false) | bool) else '100.64.0.10' }}"
+# observ UIs publish on the tailnet address (loopback in the converge-test VM); the host-networked
+# proxy Caddy reaches them directly.
+observ_private_bind_ip: "{{ '127.0.0.1' if (target_is_test_vm | default(false) | bool) else '100.64.0.10' }}"
+exercise_bind_ip: "{{ '127.0.0.1' if (target_is_test_vm | default(false) | bool) else '100.64.0.10' }}"
+cicd_private_bind_ip: "{{ '127.0.0.1' if (target_is_test_vm | default(false) | bool) else '100.64.0.10' }}"
+forge_private_bind_ip: "{{ '127.0.0.1' if (target_is_test_vm | default(false) | bool) else '100.64.0.10' }}"
+matrix_public_bind_ip: "{{ '127.0.0.1' if (target_is_test_vm | default(false) | bool) else '100.64.0.10' }}"
+koito_private_bind_ip: "{{ '127.0.0.1' if (target_is_test_vm | default(false) | bool) else '100.64.0.10' }}"
+
+# The converge-test VM routes its registry pulls through the REAL host's zot pull-through
+# cache (authenticated upstreams, warm blobs, no anonymous rate limit). The guest reaches
+# the host's tailnet address via QEMU slirp NAT.
+test_vm_registry_mirror: "100.64.0.10:5050"

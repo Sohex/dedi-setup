@@ -1,0 +1,17 @@
+#!/bin/sh
+# Pull-compare-restart for the personal site (spec §5). Pull failure is tolerated:
+# keep serving the current content; converge/ntfy/next push retries.
+set -u
+img="{{ cicd_zot_domain }}/futro-dev:latest"
+old=$(podman image inspect --format '{% raw %}{{.Id}}{% endraw %}' "$img" 2>/dev/null || echo none)
+if ! podman pull -q "$img" >/dev/null; then
+  echo "site-deploy: pull failed; keeping current content"
+  exit 0
+fi
+new=$(podman image inspect --format '{% raw %}{{.Id}}{% endraw %}' "$img")
+if [ "$old" != "$new" ] || ! systemctl --user is-active -q site.service; then
+  systemctl --user restart site.service
+  echo "site-deploy: deployed $new"
+else
+  echo "site-deploy: no change"
+fi

@@ -1,0 +1,9 @@
+[Unit]
+Description=vault pod (Vaultwarden + Litestream)
+
+[Pod]
+PodName=vault
+PublishPort={{ vault_bind_ip }}:{{ vault_port }}:{{ vault_port }}/tcp
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic host convergence
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec={{ converge_interval }}
+RandomizedDelaySec={{ converge_splay }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

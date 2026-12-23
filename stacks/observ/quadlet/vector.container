@@ -1,0 +1,32 @@
+[Unit]
+Description=Vector (host + container metrics → VictoriaMetrics)
+
+[Container]
+Image={{ observ_vector_image }}
+LogDriver=journald
+Network=observ.network
+NetworkAlias=vector
+PodmanArgs=--cgroupns=host
+# Keep observ's host supplementary groups (notably caddylog, gid 3014) inside the
+# container so it can read the 0640 root:caddylog futro.dev apex log on /host.
+GroupAdd=keep-groups
+Volume=/srv/observ/vector:/vector-data:Z
+Volume=/srv/observ/vector/vector.yaml:/etc/vector/vector.yaml:ro,Z
+Volume=/proc:/proc:ro
+Volume=/sys:/sys:ro
+# Host root mounted read-only (rslave so the separate /srv + /data filesystems propagate in)
+# gives the host_metrics filesystem collector real host disk usage; see vector.yaml filter.
+Volume=/:/host:ro,rslave
+Exec=--config /etc/vector/vector.yaml
+# No HealthCmd: `vector top` is a TUI, and the debian image is not guaranteed to ship
+# wget/curl for an exec probe. Restart=always covers liveness; the real functional check
+# is that labelled series land in VM (asserted below).
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-observ.slice
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target

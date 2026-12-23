@@ -1,0 +1,51 @@
+kind: Dashboard
+metadata:
+  name: stack-resources
+  project: dedi
+spec:
+  display:
+    name: Per-stack container resources
+  duration: 1h
+  panels:
+    cpu:
+      kind: Panel
+      spec:
+        display: {name: CPU by stack}
+        plugin:
+          kind: TimeSeriesChart
+          spec: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'sum by (stack) (rate(cgroups_cgroup_cpu_usage_seconds_total{stack!=""}[5m]))'
+    mem:
+      kind: Panel
+      spec:
+        display: {name: Memory by stack}
+        plugin:
+          kind: TimeSeriesChart
+          spec: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: 'sum by (stack) (cgroups_cgroup_memory_current_bytes{stack!=""})'
+  layouts:
+    - kind: Grid
+      spec:
+        items:
+          - x: 0
+            y: 0
+            width: 12
+            height: 8
+            content: {$ref: '#/spec/panels/cpu'}
+          - x: 12
+            y: 0
+            width: 12
+            height: 8
+            content: {$ref: '#/spec/panels/mem'}

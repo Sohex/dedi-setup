@@ -1,0 +1,104 @@
+---
+- name: Install restic + sqlite3 + bzip2
+  ansible.builtin.apt:
+    name:
+      - restic
+      - sqlite3
+      - bzip2
+    state: present
+    update_cache: true
+
+- name: Download autorestic (bzip2-compressed release binary)
+  ansible.builtin.get_url:
+    url: "https://github.com/cupcakearmy/autorestic/releases/download/\
+      v{{ autorestic_version }}/autorestic_{{ autorestic_version }}_linux_amd64.bz2"
+    dest: /usr/local/bin/autorestic.bz2
+    mode: "0644"
+    checksum: "sha256:{{ autorestic_sha256 }}"
+  register: backups_autorestic_download
+
+- name: Decompress autorestic binary # noqa: no-handler
+  ansible.builtin.shell: >
+    bunzip2 -c /usr/local/bin/autorestic.bz2 > /usr/local/bin/autorestic.tmp
+    && mv /usr/local/bin/autorestic.tmp /usr/local/bin/autorestic
+  args:
+    executable: /bin/bash
+  when: backups_autorestic_download is changed
+  changed_when: true
+
+- name: Ensure autorestic is executable
+  ansible.builtin.file:
+    path: /usr/local/bin/autorestic
+    mode: "0755"
+    owner: root
+    group: root
+
+- name: Config + secret dirs
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - /etc/autorestic
+    - /etc/backups
+
+- name: Load backups secrets
+  community.sops.load_vars:
+    file: "{{ backups_secrets_file }}"
+    name: secrets_env
+    expressions: ignore
+  no_log: true
+
+- name: Render backups env (all credential aliases for restic/autorestic/litestream + DMS URL)
+  ansible.builtin.template:
+    src: backups.env.j2
+    dest: "{{ backups_env_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  register: backups_env
+
+- name: Render autorestic config
+  ansible.builtin.template:
+    src: autorestic.yml.j2
+    dest: "{{ backups_autorestic_config }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Install vps-backup script
+  ansible.builtin.template:
+    src: vps-backup.j2
+    dest: /usr/local/sbin/vps-backup
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Install backup systemd units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ backups_units }}"
+  notify: Reload systemd
+
+- name: Enable backup timers
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: "{{ backups_timers }}"
+
+- name: Install vps-backup-test script
+  ansible.builtin.template:
+    src: vps-backup-test.j2
+    dest: /usr/local/sbin/vps-backup-test
+    owner: root
+    group: root
+    mode: "0750"

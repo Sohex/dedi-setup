@@ -1,0 +1,8 @@
+---
+collections:
+  - name: community.general
+  - name: community.sops
+  - name: containers.podman
+  - name: ansible.posix
+  - name: community.crypto
+roles: []

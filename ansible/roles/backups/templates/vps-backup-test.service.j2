@@ -1,0 +1,8 @@
+[Unit]
+Description=Weekly backup restore-drill (restic + Litestream)
+
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+ExecStart=/usr/local/sbin/vps-backup-test
+OnFailure=notify-fail@%n.service

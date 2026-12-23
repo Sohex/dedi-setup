@@ -1,0 +1,18 @@
+# Caddy JSON access log → GoAccess. Caddy's "ts" is epoch seconds as a float
+# (e.g. 1717804800.123): %x parses the integer epoch (date+time per the %s formats
+# below) and ".%^" consumes-and-ignores the fractional part.
+time-format %s
+date-format %s
+log-format {"ts":"%x.%^","request":{"client_ip":"%h","proto":"%H","method":"%m","host":"%v","uri":"%U","headers":{"User-Agent":["%u"],"Referer":["%R"]}},"duration":"%T","size":"%b","status":"%s"}
+
+# Persisted on-disk DB so history accrues across runs + log rotation.
+persist true
+restore true
+db-path /db
+
+# Output a single self-contained HTML report.
+output /html/index.html
+
+# GeoIP is out of scope for v1 (needs a MaxMind .mmdb + a fetch mechanism). To enable
+# later, download a GeoLite2-City.mmdb and uncomment:
+# geoip-database /geoip/GeoLite2-City.mmdb

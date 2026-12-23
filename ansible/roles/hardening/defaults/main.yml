@@ -1,0 +1,12 @@
+---
+hardening_mosh_tailnet_cidr: 100.64.0.0/10
+hardening_mosh_udp_port_range: 60000-61000
+hardening_dns_port: 53
+hardening_crowdsec_packages:
+  - crowdsec
+  - crowdsec-firewall-bouncer-nftables
+hardening_crowdsec_collections:
+  - crowdsecurity/linux
+  - crowdsecurity/sshd
+  - crowdsecurity/caddy
+hardening_crowdsec_caddy_log_path: /srv/edge/caddy/logs/access.log

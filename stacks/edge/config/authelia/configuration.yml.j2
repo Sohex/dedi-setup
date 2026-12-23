@@ -1,0 +1,78 @@
+theme: auto
+server:
+  address: tcp://0.0.0.0:9091
+log:
+  level: info
+totp:
+  issuer: "{{ public_domain }}"
+authentication_backend:
+  ldap:
+    implementation: custom
+    address: ldap://lldap:3890
+    base_dn: "{{ edge_lldap_base_dn }}"
+    # Uses the admin bind account for simplicity on this single-operator host;
+    # switch to a dedicated read-only bind account (lldap_strict_readonly) for least privilege.
+    user: "uid=admin,ou=people,{{ edge_lldap_base_dn }}"
+    users_filter: "(&({username_attribute}={input})(objectClass=person))"
+    groups_filter: "(member={dn})"
+    attributes:
+      username: uid
+      display_name: displayName
+      mail: mail
+      group_name: cn
+access_control:
+  default_policy: deny
+  rules:
+    - domain: "{{ edge_authelia_domain }}"
+      policy: bypass
+    - domain: "*.{{ public_domain }}"
+      policy: two_factor
+session:
+  name: authelia_session
+  expiration: 1h
+  inactivity: 15m
+  cookies:
+    - domain: "{{ edge_session_domain }}"
+      authelia_url: "https://{{ edge_authelia_domain }}"
+  redis:
+    host: redis
+    port: 6379
+storage:
+  local:
+    path: /config/db.sqlite3
+notifier:
+  disable_startup_check: true
+  filesystem:
+    filename: /config/notification.txt
+identity_validation:
+  reset_password:
+    jwt_lifespan: 5m
+identity_providers:
+  oidc:
+    # hmac_secret comes from the env file (AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET).
+    jwks:
+      - key_id: 'main'
+        algorithm: 'RS256'
+        use: 'sig'
+        key: {% raw %}{{ secret "/config/oidc/issuer.pem" | mindent 10 "|" | msquote }}{% endraw +%}
+    clients:
+      - client_id: 'jellyfin'
+        client_name: 'Jellyfin'
+        client_secret: {% raw %}{{ secret "/config/oidc/jellyfin_client_secret.hash" }}{% endraw +%}
+        public: false
+        authorization_policy: 'two_factor'
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        redirect_uris:
+          - 'https://{{ media_jellyfin_domain }}/sso/OID/redirect/authelia'
+        scopes:
+          - 'openid'
+          - 'profile'
+          - 'groups'
+        grant_types:
+          - 'authorization_code'
+        response_types:
+          - 'code'
+        access_token_signed_response_alg: 'none'
+        userinfo_signed_response_alg: 'none'
+        token_endpoint_auth_method: 'client_secret_post'

@@ -1,0 +1,9 @@
+dbs:
+  - path: /data/db.sqlite3
+    replicas:
+      - type: s3
+        bucket: {{ vault_litestream_bucket }}
+        path: {{ vault_litestream_path }}
+        endpoint: s3.{{ wasabi_region }}.wasabisys.com
+        region: {{ wasabi_region }}
+        force-path-style: true

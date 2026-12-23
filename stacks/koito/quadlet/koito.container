@@ -1,0 +1,27 @@
+[Unit]
+Description=Koito scrobbler (ListenBrainz-compatible)
+
+[Container]
+LogDriver=journald
+Image={{ koito_image }}
+EnvironmentFile=/srv/koito/koito.env
+Environment=TZ={{ timezone }}
+# Cover-art back-link to Navidrome (the matching token triplet is KOITO_SUBSONIC_PARAMS,
+# rendered from the SOPS secret into koito.env). MUST be Navidrome's internal published port,
+# NOT the public domain: Koito pings Subsonic at startup and treats failure as FATAL, and the
+# container can't reach the box's own public IP:443 (NAT hairpin) — which is behind edge
+# Caddy + Authelia anyway. The tailnet-IP:4533 path is direct and unauthenticated-at-edge.
+Environment=KOITO_SUBSONIC_URL=http://{{ media_public_bind_ip }}:{{ media_navidrome_port }}
+PublishPort={{ koito_private_bind_ip }}:{{ koito_port }}:4110/tcp
+Volume=/srv/koito/data:/etc/koito:Z
+# debian:bookworm-slim ships bash but no curl/wget; a TCP-connect probe is the viable check.
+HealthCmd=["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/4110 3>&-"]
+HealthInterval=30s
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-koito.slice
+
+[Install]
+WantedBy=default.target

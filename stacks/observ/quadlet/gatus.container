@@ -1,0 +1,21 @@
+[Unit]
+Description=Gatus (uptime + TLS-expiry monitoring)
+
+[Container]
+Image={{ observ_gatus_image }}
+LogDriver=journald
+EnvironmentFile=/srv/observ/observ.env
+Environment=GATUS_CONFIG_PATH=/config/config.yaml
+Volume=/srv/observ/gatus/config.yaml:/config/config.yaml:ro,Z
+Volume=/srv/observ/gatus/data:/data:Z
+PublishPort={{ observ_private_bind_ip }}:{{ observ_gatus_port }}:8080/tcp
+# No HealthCmd: the gatus image is distroless (no shell/wget/curl), so an exec healthcheck
+# can never run. systemd Restart=always covers liveness; gatus's own watchdog covers function.
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-observ.slice
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,54 @@
+# Managed by Ansible (observ stack). Declarative uptime + TLS-expiry monitoring.
+storage:
+  type: sqlite
+  path: /data/gatus.db
+
+alerting:
+  ntfy:
+    url: "http://{{ observ_private_bind_ip }}:{{ observ_ntfy_port }}"
+    topic: "${NTFY_TOPIC}"
+    priority: 4            # ntfy priority is an integer 1-5 (4 = high); Gatus rejects strings
+    token: "${NTFY_TOKEN}"
+    default-alert:
+      send-on-resolved: true
+      failure-threshold: 3
+      success-threshold: 2
+
+# Only internal (*.int.futro.dev) names are monitored here — they resolve to the host-networked
+# private proxy, which this rootless (pasta) container can reach. Public futro.dev endpoints
+# (jellyfin/navidrome/auth) are intentionally omitted: from inside the container the box's own
+# public IP hairpins to itself and is refused. Monitor public reachability + cert expiry from an
+# external prober instead.
+endpoints:
+  # vault carries the single CERTIFICATE_EXPIRATION check — every name shares the one
+  # *.int.futro.dev wildcard cert, so checking it on one endpoint is enough.
+  - name: vault
+    group: services
+    url: "https://{{ vault_domain }}"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+      - "[CERTIFICATE_EXPIRATION] > 168h"
+    alerts:
+      - type: ntfy
+
+{% set monitored = [
+  {'name': 'lldap', 'url': 'https://' ~ edge_lldap_domain, 'group': 'services'},
+  {'name': 'koito', 'url': 'https://' ~ koito_domain ~ '/apis/web/v1/health', 'group': 'media'},
+  {'name': 'metrics', 'url': 'https://' ~ observ_perses_domain ~ '/api/v1/health', 'group': 'observability'},
+  {'name': 'grafito', 'url': 'https://' ~ observ_grafito_domain, 'group': 'observability'},
+  {'name': 'glance', 'url': 'https://' ~ observ_glance_domain, 'group': 'observability'},
+  {'name': 'analytics', 'url': 'https://' ~ observ_goaccess_domain, 'group': 'observability'},
+  {'name': 'ntfy', 'url': 'https://' ~ observ_ntfy_domain ~ '/v1/health', 'group': 'observability'},
+  {'name': 'zot', 'url': 'https://' ~ cicd_zot_domain ~ '/v2/', 'group': 'cicd'},
+] %}
+{% for ep in monitored %}
+  - name: {{ ep.name }}
+    group: {{ ep.group }}
+    url: "{{ ep.url }}"
+    interval: 5m
+    conditions:
+      - "[STATUS] == {{ ep.accept_statuses | default('200') }}"
+    alerts:
+      - type: ntfy
+{% endfor %}

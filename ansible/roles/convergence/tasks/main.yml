@@ -1,0 +1,45 @@
+---
+- name: Install ansible + git on the box (for ansible-pull)
+  ansible.builtin.apt:
+    name:
+      - ansible
+      - git
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Key + checkout directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - path: /etc/ansible/keys
+      mode: "0700"
+    - path: "{{ repo_checkout_dir }}"
+      mode: "0755"
+
+- name: Install pull-run wrapper
+  ansible.builtin.copy:
+    src: ansible-pull-run
+    dest: /usr/local/sbin/ansible-pull-run
+    mode: "0755"
+
+- name: Install convergence units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - ansible-pull.service
+    - ansible-pull.timer
+  notify: Reload systemd
+
+- name: Enable convergence timer
+  ansible.builtin.systemd:
+    name: ansible-pull.timer
+    enabled: true
+    state: started
+    daemon_reload: true

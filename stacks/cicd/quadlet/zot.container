@@ -1,0 +1,18 @@
+[Unit]
+Description=Zot OCI registry
+
+[Container]
+LogDriver=journald
+Image={{ cicd_zot_image }}
+PublishPort={{ cicd_private_bind_ip }}:{{ cicd_zot_port }}:5000/tcp
+Volume=/srv/cicd/zot:/var/lib/registry:Z
+Volume=/srv/cicd/zot-config:/etc/zot:ro,Z
+Exec=serve /etc/zot/config.json
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-cicd.slice
+
+[Install]
+WantedBy=default.target

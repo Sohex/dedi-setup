@@ -1,0 +1,9 @@
+---
+# Benign stubs for cicd templates that normally read load_vars-sourced creds.
+# Loaded by scripts/validate-stack.sh only for STACK=cicd. Values are never used at
+# runtime - they only let the render complete so quadlet/config syntax can be checked.
+cicd_dockerhub:
+  DOCKER_HUB_TOKEN: "stub-token"
+cicd_runner_creds:
+  RUNNER_UUID: "00000000-0000-0000-0000-000000000000"
+  RUNNER_TOKEN: "stub-token"

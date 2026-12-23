@@ -1,0 +1,30 @@
+[Unit]
+Description=Caddy edge proxy
+After=authelia.service lldap.service
+
+[Container]
+LogDriver=journald
+Image={{ edge_caddy_image }}
+Network=edge.network
+EnvironmentFile=/srv/edge/edge.env
+PublishPort={{ edge_public_bind_ip }}:80:80/tcp
+PublishPort={{ edge_public_bind_ip }}:443:443/tcp
+PublishPort={{ edge_public_bind_ip }}:443:443/udp
+Volume=/srv/edge/caddy/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+Volume=/srv/edge/caddy/logs:/var/log/caddy:Z
+Volume=/srv/caddy-logs:/var/log/caddy-shared:z
+Volume=/srv/edge/caddy/data:/data:Z
+Volume=/srv/edge/caddy/config:/config:Z
+# 127.0.0.1, not localhost: localhost resolves to ::1 (IPv6) in the image, but caddy's
+# admin API binds 127.0.0.1 only — `localhost` made the healthcheck fail (false unhealthy).
+HealthCmd=wget -q -O /dev/null http://127.0.0.1:2019/config/
+HealthInterval=30s
+NoNewPrivileges=true
+AddCapability=NET_BIND_SERVICE
+
+[Service]
+Restart=always
+Slice=stack-edge.slice
+
+[Install]
+WantedBy=default.target

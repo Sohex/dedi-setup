@@ -1,0 +1,27 @@
+[Unit]
+Description=Bootstrap LLDAP users and groups
+After=lldap.service
+Requires=lldap.service
+
+[Container]
+LogDriver=journald
+Image={{ edge_lldap_image }}
+Entrypoint=/bin/sh
+Network=edge.network
+EnvironmentFile=/srv/edge/edge.env
+Environment=LLDAP_URL=http://lldap:17170
+Environment=LLDAP_ADMIN_USERNAME=admin
+Environment=USER_CONFIGS_DIR=/bootstrap/user-configs
+Environment=GROUP_CONFIGS_DIR=/bootstrap/group-configs
+Environment=DO_CLEANUP=false
+Volume=/srv/edge/lldap/bootstrap:/bootstrap:ro,Z
+Exec=-lc 'mkdir -p /tmp/lldap-bootstrap-secrets && printf "%%s" "$LLDAP_BOOTSTRAP_CFUTRO_PASSWORD" > /tmp/lldap-bootstrap-secrets/cfutro-password && export LLDAP_ADMIN_PASSWORD="$LLDAP_LDAP_USER_PASS" && sh /bootstrap/gate.sh'
+NoNewPrivileges=true
+
+[Service]
+Type=oneshot
+Restart=on-failure
+Slice=stack-edge.slice
+
+[Install]
+WantedBy=default.target

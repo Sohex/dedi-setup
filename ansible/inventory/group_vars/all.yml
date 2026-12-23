@@ -1,0 +1,335 @@
+---
+# Shared variables. Secret values come from SOPS at converge; nothing secret is plaintext here.
+timezone: Etc/UTC
+
+# Convergence
+repo_url: git@github.com:Sohex/dedi-setup.git
+repo_branch: main
+repo_checkout_dir: /var/lib/ansible/repo
+converge_interval: 30min
+converge_splay: 5min
+
+# Notifications — self-hosted ntfy (observ stack); host alerts POST to the loopback-published port.
+ntfy_url: "http://127.0.0.1:{{ observ_ntfy_port }}"
+# ntfy_topic now lives (with the token) in secrets/observ.sops.yaml, loaded by the notify role.
+
+# btrfs snapshots
+snapshot_dir: /.snapshots
+snapshot_keep_preconverge: 10
+snapshot_keep_scheduled: 24
+
+# Rootless Podman stack users created on the host (graphroot relocated onto @containers).
+# UID/subuid ranges are spaced 100000 apart and sized for --userns=keep-id (spec §7).
+podman_users:
+  - {name: edge, uid: 3001, subuid_start: 1300000}
+  - {name: dns, uid: 3002, subuid_start: 1400000}
+  - {name: media, uid: 3003, subuid_start: 1500000}
+  - {name: agent, uid: 3005, subuid_start: 1700000}
+  - {name: forge, uid: 3006, subuid_start: 1800000}
+  - {name: vault, uid: 3007, subuid_start: 1900000}
+  - name: observ
+    uid: 3008
+    subuid_start: 2000000
+    extra_groups: [systemd-journal, caddylog]
+    memory_max: 4G
+    memory_high: 3600M
+  # proxy is the private-tier ingress only; it never touches /data, so it is intentionally NOT in
+  # podman_media_pipeline_users (no media group, no keep-id alignment needed).
+  - {name: proxy, uid: 3009, subuid_start: 2100000}
+  - {name: renovate, uid: 3010, subuid_start: 2200000}
+  - {name: exercise, uid: 3011, subuid_start: 2300000}
+  - name: cicd
+    uid: 3012
+    subuid_start: 2400000
+    memory_max: 6G
+    memory_high: 5G
+    cpu_weight: 50
+  - {name: matrix, uid: 3013, subuid_start: 2500000}
+  - {name: koito, uid: 3014, subuid_start: 2600000}
+podman_subuid_count: 65536
+
+# Docker Hub registry auth — a read-only PAT, written to every stack user's
+# ~/.config/containers/auth.json so converge-time image pulls authenticate
+# (the anonymous 100-pull/6h-per-IP limit otherwise 429s converges + Renovate).
+# Token lives in secrets/dockerhub.sops.yaml; Renovate reads the same token from
+# its own env for digest lookups (see renovate_* / config.js.j2).
+dockerhub_username: sohex
+dockerhub_secrets_file: "{{ playbook_dir }}/../../secrets/dockerhub.sops.yaml"
+
+# Domains
+internal_domain: int.futro.dev   # private-tier names resolved by Blocky to the tailnet IP
+public_domain: futro.dev
+# 443 is already opened unconditionally by public_tcp_ports; the private tier is isolated by its
+# tailnet-only bind IP (not publicly routable) + split-horizon DNS, not by a firewall port rule.
+private_tcp_ports: []
+
+# DNS (Blocky)
+dns_upstreams:
+  - tcp-tls:1.1.1.1:853
+  - tcp-tls:9.9.9.9:853
+dns_blocklists:
+  ads:
+    - https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
+  malware:
+    - https://urlhaus.abuse.ch/downloads/hostfile/
+dns_image: ghcr.io/0xerr0r/blocky:v0.26
+
+# Public IP (placeholder — replace with your server's IPv4 address). Edge binds 80/443 here;
+# also the deSEC A-record target for public services.
+public_ip: 203.0.113.10
+
+# Admin SSH public keys authorized for the cfutro account (managed declaratively by the
+# hardening role so a rebuilt box gets them). Replace with your own public key(s).
+admin_authorized_keys:
+  - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI_REPLACE_WITH_YOUR_SSH_PUBLIC_KEY cfutro@workstation"
+
+# Edge stack
+edge_email: "admin@{{ public_domain }}"
+edge_caddy_image: localhost/caddy-desec:2.10.2
+# Personal site — served from the futro-dev CI artifact.
+# Static Web Server scratch image, pinned from the v2.42.0 manifest list.
+edge_site_image: ghcr.io/static-web-server/static-web-server:2.42.0@sha256:2d67e47e22172235e339908777e692006ffdcf42dc4c531aff5d4337a7559a1e  # yamllint disable-line rule:line-length
+edge_site_port: 8080   # keep the site listener unprivileged and Caddy wiring stable
+edge_authelia_image: docker.io/authelia/authelia:4.39.20
+edge_redis_image: docker.io/redis:8.8.0-alpine
+edge_lldap_image: docker.io/lldap/lldap:v0.6.3
+edge_authelia_domain: "auth.{{ public_domain }}"
+edge_lldap_domain: "lldap.{{ internal_domain }}"
+edge_session_domain: "{{ public_domain }}"
+edge_lldap_base_dn: dc=example,dc=com
+edge_secrets_file: "{{ playbook_dir }}/../../secrets/edge.sops.yaml"
+edge_authelia_default_redirection_url: "https://auth.{{ public_domain }}"
+edge_bootstrap_user_id: cfutro
+edge_bootstrap_user_email: "cfutro@{{ public_domain }}"
+edge_bootstrap_user_display_name: "Conor Futro"
+edge_bootstrap_user_first_name: Conor
+edge_bootstrap_user_last_name: Futro
+desec_api_url: https://desec.io/api/v1
+desec_domain: "{{ public_domain }}"
+desec_public_rrsets:
+  - subname: auth
+    type: A
+    ttl: 3600
+    records:
+      - "{{ public_ip }}"
+  - subname: jellyfin
+    type: A
+    ttl: 3600
+    records:
+      - "{{ public_ip }}"
+  - subname: navidrome
+    type: A
+    ttl: 3600
+    records:
+      - "{{ public_ip }}"
+  - subname: ""
+    type: A
+    ttl: 3600
+    records:
+      - "{{ public_ip }}"
+  - subname: www
+    type: A
+    ttl: 3600
+    records:
+      - "{{ public_ip }}"
+  - subname: matrix
+    type: A
+    ttl: 3600
+    records:
+      - "{{ public_ip }}"
+
+# Shared media data tree (@data subvolume, mounted at /data via fstab with nofail).
+# Directories are group `media` + setgid (02775) so media-group members stay aligned across the
+# single btrfs subvolume.
+data_dir: /data
+data_subdirs:
+  - {path: media, owner: media}
+  - {path: media/movies, owner: media}
+  - {path: media/tv, owner: media}
+  - {path: media/music, owner: media}
+
+# Private-tier ingress: a dedicated Caddy on the tailnet interface. Runs with host networking
+# so it can reach upstreams published on the host across rootless user boundaries.
+proxy_caddy_image: localhost/caddy-desec:2.10.2
+proxy_email: "admin@{{ public_domain }}"
+proxy_wildcard_domain: "*.{{ internal_domain }}"
+proxy_uid: 3009
+
+# Media stack: streaming via Jellyfin + Navidrome (public via edge) backed by the musefs FUSE view.
+media_uid: 3003
+media_jellyfin_image: docker.io/jellyfin/jellyfin:10.11.11
+media_navidrome_image: docker.io/deluan/navidrome:0.62.0
+# --- musefs (read-only FUSE view backing navidrome) ---
+musefs_version: "1.1.0"
+musefs_musl_sha256: "2003f75ccf2007fcf5dfa0bfecb58c979c8c4543839993be26cfce40a82d81c4"
+media_musefs_db: /srv/media/musefs/library.db
+media_musefs_mountpoint: /home/media/musefs-mnt
+media_musefs_library_dir: /data/media/music
+# Mirror the beets-computed library path; --skip-on-missing (in musefs.service) hides
+# tracks beets left without a beets_path rather than bucketing them under default-fallback.
+media_musefs_template: '$!{beets_path}'
+media_jellyfin_domain: "jellyfin.{{ public_domain }}"
+media_navidrome_domain: "navidrome.{{ public_domain }}"
+# UI ports (published on the private/public bind IPs; never 0.0.0.0).
+media_jellyfin_port: 8096
+media_navidrome_port: 4533
+
+# Vault stack: Vaultwarden (password manager) + a Litestream sidecar streaming the DB to Wasabi.
+# Private-tier only (Tailscale-gated via the proxy Caddy); Vaultwarden's own master password/2FA
+# is the auth. See specs/2026-06-01-vault-and-backups-design.md.
+vault_uid: 3007
+vault_image: docker.io/vaultwarden/server:1.36.0
+vault_litestream_image: docker.io/litestream/litestream:0.5.12
+vault_secrets_file: "{{ playbook_dir }}/../../secrets/vault.sops.yaml"
+vault_domain: "vault.{{ internal_domain }}"
+vault_port: 8222
+# Litestream replica target on Wasabi (distinct prefix from the restic /srv repo — no collision).
+vault_litestream_bucket: "{{ wasabi_bucket }}"
+vault_litestream_path: "litestream/vault"
+
+# Exercise tracker: personal Flask/gunicorn workout log (single container, SQLite).
+# Private-tier only (Tailscale-gated via the proxy Caddy); no built-in login.
+# See specs/2026-06-03-exercise-tracker-design.md.
+exercise_uid: 3011
+# Upstream publishes only :latest (no version tags) — a deliberate exception to the
+# version-pin convention. The digest is pinned explicitly here: a bare :latest is
+# skipReason=invalid-value (Renovate's pinDigests does NOT auto-pin custom-regex deps),
+# but with a digest present Renovate raises a `digest` update PR each time :latest moves.
+# yamllint disable-line rule:line-length
+exercise_image: docker.io/sohex/exercise-tracker:latest@sha256:9ac102286c874a0ba56ac60d53eba8720e6d108589f73eec58d2d6565d5b8565
+exercise_domain: "exercise.{{ internal_domain }}"
+exercise_port: 5000
+
+# Matrix homeserver (continuwuity). Public + federating at matrix.futro.dev;
+# server_name is the apex (futro.dev) via .well-known delegation over 443.
+# See specs/2026-06-08-matrix-conduit-design.md.
+matrix_uid: 3013
+# yamllint disable-line rule:line-length
+matrix_image: ghcr.io/continuwuity/continuwuity:latest@sha256:b77b1da1622e948bb8bd50ebe185cba68677b32f6969a5d7171dc54613e59bc6
+matrix_domain: "matrix.{{ public_domain }}"
+matrix_port: 8008
+matrix_secrets_file: "{{ playbook_dir }}/../../secrets/matrix.sops.yaml"
+
+# Koito — ListenBrainz-compatible scrobbler (koito stack, uid 3014). Private tier; Navidrome
+# forwards plays to it. SQLite-backed; Docker Hub only (no ghcr mirror). See
+# specs/2026-06-17-koito-scrobbling-design.md.
+koito_image: docker.io/gabehf/koito:v0.3.2@sha256:3011de405ba2a5c56270928c2b0391add8aa3b3ed68363531b3c64b61f238857
+koito_port: 4110
+koito_domain: "koito.{{ internal_domain }}"
+koito_secrets_file: "{{ playbook_dir }}/../../secrets/koito.sops.yaml"
+
+# Backups: restic + autorestic → Wasabi, from a read-only @srv snapshot. See
+# specs/2026-06-01-vault-and-backups-design.md §4-§7.
+backups_secrets_file: "{{ playbook_dir }}/../../secrets/backups.sops.yaml"
+wasabi_region: eu-central-1
+wasabi_bucket: futro-dedi-backups
+backup_retention_daily: 7
+backup_retention_weekly: 4
+backup_retention_monthly: 6
+# Pinned tool versions. autorestic ships as a bzip2-compressed binary on GitHub releases; we pin the
+# version and the .bz2 sha256 (from the release SHA256SUMS) for reproducible wiped-box rebuilds, then
+# decompress at install (see the backups role). restic + sqlite3 come from the Ubuntu archive (version
+# tracks the archive; document it in the DR runbook). autorestic 1.8.x speaks config `version: 2` and
+# supports `exec -b`, `backup -l`, `forget -l --prune` (verified against 1.8.3).
+autorestic_version: "1.8.3"
+autorestic_sha256: "2bce52253dc78bb94ad3fe848868a8a3bf52ca3543a8f89019a9d49b271ecf46"
+# SQLite DBs to dump consistently BEFORE snapshotting. One entry per DB file. The dump runs as root
+# (some stacks run their container as a non-root user internally, so the DB is owned by a mapped
+# subuid the host stack user can't read — root reads any DB); `user` labels the owning stack for
+# readability only. Entries whose `db` is absent are skipped (handles the staged stack rollout).
+# Paths derived from each stack's state_dirs in site.yml — Navidrome under navidrome/data/,
+# LLDAP under lldap/data/.
+backup_sqlite_dumps:
+  - {user: edge, db: /srv/edge/authelia/db.sqlite3, dump: /srv/edge/backup/authelia.sqlite3}
+  - {user: edge, db: /srv/edge/lldap/data/users.db, dump: /srv/edge/backup/lldap-users.db}
+  - {user: vault, db: /srv/vault/data/db.sqlite3, dump: /srv/vault/backup/vaultwarden.sqlite3}
+  - {user: media, db: /srv/media/navidrome/data/navidrome.db, dump: /srv/media/backup/navidrome.db}
+  - {user: media, db: /srv/media/musefs/library.db, dump: /srv/media/backup/musefs.db}
+  - {user: forge, db: /srv/forge/data/forgejo.db, dump: /srv/forge/backup/forgejo.db}
+  - {user: koito, db: /srv/koito/data/koito.db, dump: /srv/koito/backup/koito.db}
+
+# ---- observ stack (observability) ----
+observ_uid: 3008
+observ_secrets_file: "{{ playbook_dir }}/../../secrets/observ.sops.yaml"
+
+observ_gatus_image: ghcr.io/twin/gatus:v5.36.0
+observ_grafito_image: ghcr.io/ralsina/grafito:0.17.0
+observ_glance_image: docker.io/glanceapp/glance:v0.8.5
+observ_ntfy_image: docker.io/binwiederhier/ntfy:v2.24.0
+
+# metrics pipeline (replaces netdata)
+observ_vector_image: docker.io/timberio/vector:0.56.0-debian
+observ_vm_image: docker.io/victoriametrics/victoria-metrics:v1.145.0
+observ_vmalert_image: docker.io/victoriametrics/vmalert:v1.145.0
+observ_perses_image: docker.io/persesdev/perses:v0.53.1
+observ_alertshim_image: localhost/vmalert-ntfy:1
+# GoAccess analytics: oneshot generator (Docker Hub auth in stack_user.yml covers pull limits)
+# + a tiny SWS to serve the static report (same engine as the site, ghcr).
+observ_goaccess_image: docker.io/allinurl/goaccess:1.10.2
+# Reuse the SWS pin the site already trusts (edge_site_image, all.yml:97) verbatim — same engine, same digest.
+observ_goaccess_web_image: ghcr.io/static-web-server/static-web-server:2.42.0@sha256:2d67e47e22172235e339908777e692006ffdcf42dc4c531aff5d4337a7559a1e  # yamllint disable-line rule:line-length
+
+# gatus: not 8080 — crowdsec's LAPI owns 127.0.0.1:8080, which collides in the test VM
+# where every *_private_bind_ip collapses to loopback (8081/8082 are glance/perses).
+observ_gatus_port: 8083
+observ_grafito_port: 3030
+observ_glance_port: 8081
+observ_ntfy_port: 2586
+
+observ_vm_port: 8428
+observ_vmalert_port: 8880
+observ_alertshim_port: 9099
+observ_vector_api_port: 8686
+observ_perses_port: 8082
+observ_goaccess_port: 7890
+
+observ_vm_retention: "3"   # months
+
+observ_ntfy_user: dedi
+
+observ_gatus_domain: "gatus.{{ internal_domain }}"
+observ_grafito_domain: "logs.{{ internal_domain }}"
+observ_glance_domain: "home.{{ internal_domain }}"
+observ_ntfy_domain: "ntfy.{{ internal_domain }}"
+observ_perses_domain: "metrics.{{ internal_domain }}"
+observ_goaccess_domain: "analytics.{{ internal_domain }}"
+
+# Renovate — self-hosted dependency updates (renovate stack, uid 3010)
+renovate_image: ghcr.io/renovatebot/renovate:43.217.1
+renovate_repo: Sohex/dedi-setup
+renovate_schedule: "*-*-* 06,12,18:00:00"   # box TZ = Etc/UTC; sole cadence gate (no in-config schedule)
+renovate_secrets_file: "{{ playbook_dir }}/../../secrets/renovate.sops.yaml"
+
+# ---- cicd stack (CI/CD) ----
+# First member: Zot OCI registry, private-tier only (tailnet-gated via the proxy Caddy).
+# Stack named `cicd` (not `zot`) to reserve a home + uid for a future self-hosted runner.
+cicd_uid: 3012
+cicd_zot_image: ghcr.io/project-zot/zot-linux-amd64:v2.1.17
+cicd_zot_domain: "registry.{{ internal_domain }}"
+cicd_zot_port: 5050   # host-published on the tailnet IP — 5000 is taken by `exercise`
+
+# Forgejo Actions runner — second cicd member (spec §5). Jobs run as sibling
+# containers via the cicd user's podman socket; ubuntu-latest maps to the act image.
+cicd_runner_image: data.forgejo.org/forgejo/runner:12.10.2
+cicd_runner_name: dedi
+# Pulled through Zot (ghcr sync namespace) so the act image is cached on-box rather
+# than re-fetched from ghcr.io: registry.int.futro.dev/ghcr/<repo> mirrors ghcr.io/<repo>.
+cicd_act_image: "{{ cicd_zot_domain }}/ghcr/catthehacker/ubuntu:act-24.04"
+cicd_secrets_file: "{{ playbook_dir }}/../../secrets/cicd.sops.yaml"
+
+# ---- forge stack (Forgejo git hosting) ----
+# Project-repo hosting only — dedi-setup stays GitHub-primary.
+# Deliberately its own stack, not a cicd member: CI jobs are the least-trusted
+# workload and the runner socket owns everything under cicd (spec §4).
+forge_uid: 3006
+forge_forgejo_image: codeberg.org/forgejo/forgejo:15.0.2-rootless
+forge_domain: "git.{{ internal_domain }}"
+forge_http_port: 3300   # host-published on the tailnet IP — 3030 is Grafito
+# Published AND advertised (SSH_PORT); must stay 2222 unless
+# FORGEJO__server__SSH_LISTEN_PORT is also set — the container
+# always LISTENS on 2222 regardless of this value.
+forge_ssh_port: 2222
+# Rootless Forgejo runs as in-container uid 1000, which maps to subuid_start + 999
+# on the host; its writable state dirs must be owned by that uid (spec §4).
+forge_state_owner_uid: "{{ (podman_users | selectattr('name', 'equalto', 'forge') | first).subuid_start + 999 }}"
+forge_secrets_file: "{{ playbook_dir }}/../../secrets/forge.sops.yaml"

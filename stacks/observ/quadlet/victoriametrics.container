@@ -1,0 +1,24 @@
+[Unit]
+Description=VictoriaMetrics (single-node TSDB)
+
+[Container]
+Image={{ observ_vm_image }}
+LogDriver=journald
+Network=observ.network
+NetworkAlias=victoriametrics
+Volume=/srv/observ/victoriametrics:/victoria-metrics-data:Z
+# --retentionPeriod bare number = months in VictoriaMetrics (so "3" = 3 months).
+Exec=--retentionPeriod={{ observ_vm_retention }} --storageDataPath=/victoria-metrics-data --httpListenAddr=:8428
+PublishPort=127.0.0.1:{{ observ_vm_port }}:8428/tcp
+# No HealthCmd: the victoria-metrics image is distroless (scratch-based, no shell/wget),
+# so an exec probe can't run. Restart=always covers liveness; host-side `curl /health`
+# (asserted below) covers function.
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-observ.slice
+MemoryMax=2G
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,18 @@
+[Unit]
+Description=Glance (landing dashboard)
+
+[Container]
+Image={{ observ_glance_image }}
+LogDriver=journald
+Volume=/srv/observ/glance/glance.yml:/app/config/glance.yml:ro,Z
+PublishPort={{ observ_private_bind_ip }}:{{ observ_glance_port }}:{{ observ_glance_port }}/tcp
+HealthCmd=wget -qO- http://localhost:{{ observ_glance_port }}/ || exit 1
+HealthInterval=30s
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-observ.slice
+
+[Install]
+WantedBy=default.target

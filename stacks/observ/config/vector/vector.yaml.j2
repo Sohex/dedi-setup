@@ -1,0 +1,123 @@
+data_dir: /vector-data
+
+api:
+  enabled: true
+  address: 0.0.0.0:{{ observ_vector_api_port }}
+
+sources:
+  host:
+    type: host_metrics
+    collectors: [cpu, disk, filesystem, load, host, memory, network]
+    scrape_interval_secs: 15
+  cgroups:
+    type: host_metrics
+    collectors: [cgroups]
+    namespace: cgroups
+    scrape_interval_secs: 15
+    cgroups:
+      levels: 100
+  futro_log:
+    type: file
+    include:
+      - /host/srv/caddy-logs/futro.dev.log
+    # Match the LIVE file only — NOT futro.dev.log.* rolled siblings. Caddy renames-then-
+    # recreates on roll; globbing the siblings would re-ingest history and double-count.
+    # Vector follows the inode across the rename natively. The checkpoint in /vector-data
+    # survives restarts, so it resumes rather than replaying.
+    read_from: beginning
+    fingerprint:
+      strategy: device_and_inode
+
+transforms:
+  # The filesystem collector emits every mount in the container's table: its own (/, /dev,
+  # /proc, /vector-data…) AND the host's, which appear under /host (host / is bind-mounted
+  # there). Keep only the three real host filesystems by their /host* names, plus every
+  # non-filesystem metric. Filtering here (before the prefix strip) avoids a duplicate "/"
+  # from the container's own overlay root.
+  keep_host_fs:
+    type: filter
+    inputs: [host]
+    condition: '!exists(.tags.mountpoint) || includes(["/host", "/host/srv", "/host/data"], to_string(.tags.mountpoint) ?? "")'
+  # host_metrics tags every series with host=<hostname>; inside a container that is the
+  # random container ID (high-cardinality, meaningless), so normalize it to the box name.
+  # Then strip the /host bind-mount prefix so filesystems read as /, /srv, /data.
+  label_host:
+    type: remap
+    inputs: [keep_host_fs]
+    source: |
+      .tags.host = "{{ inventory_hostname }}"
+      if exists(.tags.mountpoint) {
+        mp = replace(to_string(.tags.mountpoint) ?? "", r'^/host', "")
+        if mp == "" { mp = "/" }
+        .tags.mountpoint = mp
+      }
+  label_cgroups:
+    type: remap
+    inputs: [cgroups]
+    source: |
+      .tags.host = "{{ inventory_hostname }}"
+      cg = to_string(.tags.cgroup) ?? ""
+      # Confirmed cgroup path shape (Task 1 spike):
+      #   user.slice/user-<uid>.slice/user@<uid>.service/stack.slice/
+      #     stack-<stack>.slice/<container>.service/libpod-payload-<64hex>
+      # Extract stack + container straight from the named segments (no uid map needed).
+      stack_m = parse_regex(cg, r'stack-(?P<stack>[^.]+)\.slice') ?? {}
+      if exists(stack_m.stack) {
+        .tags.stack = stack_m.stack
+      }
+      ctr_m = parse_regex(cg, r'/(?P<container>[^/]+)\.service/libpod-payload-') ?? {}
+      if exists(ctr_m.container) {
+        .tags.container = ctr_m.container
+      }
+  # futro.dev access log → flat, low-cardinality fields for log_to_metric. Hoist the nested
+  # Caddy JSON to top level and bucket status into a class so VM never sees per-path series.
+  futro_parse:
+    type: remap
+    inputs: [futro_log]
+    drop_on_error: true
+    drop_on_abort: true
+    source: |
+      . = parse_json!(.message)
+      .method = .request.method
+      .bytes = to_float(.size) ?? 0.0
+      .secs = to_float(.duration) ?? 0.0
+      code = to_int(.status) ?? 0
+      .status_class = "5xx"
+      if code >= 200 && code < 300 { .status_class = "2xx" }
+      else if code >= 300 && code < 400 { .status_class = "3xx" }
+      else if code >= 400 && code < 500 { .status_class = "4xx" }
+  futro_metrics:
+    type: log_to_metric
+    inputs: [futro_parse]
+    metrics:
+      - type: counter
+        field: status_class
+        name: futro_requests_total
+        kind: incremental
+        tags:
+          status_class: "{% raw %}{{ status_class }}{% endraw %}"
+          method: "{% raw %}{{ method }}{% endraw %}"
+      - type: counter
+        field: bytes
+        name: futro_response_bytes_total
+        increment_by_value: true
+        kind: incremental
+      - type: histogram
+        field: secs
+        name: futro_request_duration_seconds
+        kind: incremental
+
+sinks:
+  vm:
+    type: prometheus_remote_write
+    inputs: [label_host, label_cgroups, futro_metrics]
+    endpoint: http://victoriametrics:8428/api/v1/write
+    # Buckets for the futro_request_duration_seconds distribution → _bucket/_sum/_count.
+    # host_metrics emits no distribution series, so this is inert for everything else.
+    buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0]
+    healthcheck:
+      enabled: true
+    buffer:
+      type: disk
+      max_size: 268435488   # Vector's documented minimum for a disk buffer; do not lower
+      when_full: drop_newest

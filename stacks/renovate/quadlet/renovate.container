@@ -1,0 +1,16 @@
+[Unit]
+Description=Renovate dependency update run
+
+[Container]
+LogDriver=journald
+Image={{ renovate_image }}
+EnvironmentFile=/srv/renovate/renovate.env
+Volume=/srv/renovate/config.js:/usr/src/app/config.js:ro,Z
+Environment=RENOVATE_BASE_DIR=/tmp/renovate
+Environment=LOG_LEVEL=info
+NoNewPrivileges=true
+
+[Service]
+Type=oneshot
+TimeoutStartSec=900
+Slice=stack-renovate.slice

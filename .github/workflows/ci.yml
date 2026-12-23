@@ -1,0 +1,63 @@
+---
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          fetch-depth: 0   # gitleaks scans full history
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: '3.14'
+      - name: Cache pip
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-py3.14-${{ hashFiles('.github/workflows/ci.yml') }}
+          restore-keys: pip-${{ runner.os }}-py3.14-
+      - name: Install tooling
+        run: pip install pre-commit ansible-core ansible-lint yamllint
+      - name: Cache Ansible collections
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5
+        with:
+          path: ~/.ansible/collections
+          key: ansible-collections-${{ runner.os }}-${{ hashFiles('requirements.yml') }}
+          restore-keys: ansible-collections-${{ runner.os }}-
+      - name: Install collections
+        run: ansible-galaxy collection install -r requirements.yml
+      - name: Cache pre-commit hook environments
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-py3.14-${{ hashFiles('.pre-commit-config.yaml') }}
+          restore-keys: pre-commit-${{ runner.os }}-py3.14-
+      - name: Run pre-commit (yamllint, ansible-lint, gitleaks, sops-encrypted, base)
+        run: pre-commit run --all-files --show-diff-on-failure
+      - name: Ansible syntax check
+        run: |
+          ansible-playbook ansible/playbooks/site.yml --syntax-check
+          ansible-playbook ansible/playbooks/bootstrap.yml --syntax-check
+      - name: Validate Caddyfiles (caddy adapt)
+        # Render each stack's Caddyfile and `caddy adapt` it with a vanilla caddy, to catch
+        # syntax errors (e.g. a matcher directive on the same line as '{', which broke the
+        # proxy in #102). Vanilla caddy lacks the deSEC DNS module, so first neutralize the
+        # `tls { dns desec {...} }` block to `tls internal` — we validate routing/matcher
+        # syntax, not the TLS issuer. (The {env.X} token is de-braced first so the strip regex
+        # isn't fooled by its braces.)
+        run: |
+          set -euo pipefail
+          ver=2.10.2
+          curl -fsSL "https://github.com/caddyserver/caddy/releases/download/v${ver}/caddy_${ver}_linux_amd64.tar.gz" | tar -xz -C /tmp caddy
+          for s in proxy edge; do
+            ansible-playbook ansible/test/render-stack.yml -e _render_stack="$s" -e _render_dest="/tmp/r-$s"
+            cf="/tmp/r-$s/config/caddy/Caddyfile"
+            perl -0777 -pi -e 's/\{env\.[A-Z_]+\}/REDACTED/g; s/tls\s*\{\s*dns desec\s*\{[^}]*\}\s*propagation_delay\s+\S+\s*\}/tls internal/g' "$cf"
+            /tmp/caddy adapt --config "$cf" --adapter caddyfile >/dev/null
+            echo "caddy adapt OK: $s"
+          done

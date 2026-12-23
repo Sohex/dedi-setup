@@ -1,0 +1,65 @@
+---
+- name: Bootstrap dedi (one-time push)
+  hosts: dedi
+  become: true
+  gather_facts: true
+  vars:
+    # Supplied out-of-band as an extra-var: -e deploy_key_path=/path/to/readonly_deploy_key
+    deploy_key_path: ""
+  pre_tasks:
+    - name: Install age (for the box keypair)
+      ansible.builtin.apt:
+        name: age
+        state: present
+        update_cache: true
+
+    - name: Require the deploy key path
+      ansible.builtin.assert:
+        that: deploy_key_path | length > 0
+        fail_msg: "Pass -e deploy_key_path=/path/to/readonly_deploy_key (out-of-band bootstrap secret)."
+
+    - name: Age key directory
+      ansible.builtin.file:
+        path: /etc/ansible/age
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Generate the box age key if absent
+      ansible.builtin.command: age-keygen -o /etc/ansible/age/box.key
+      args:
+        creates: /etc/ansible/age/box.key
+
+    - name: Read the box age public key
+      ansible.builtin.command: age-keygen -y /etc/ansible/age/box.key
+      register: box_age_pub
+      changed_when: false
+
+    - name: Show the box age public key (add to .sops.yaml + run `make secrets-rekey` on the workstation)
+      ansible.builtin.debug:
+        msg: "Box age recipient: {{ box_age_pub.stdout }}"
+
+    - name: Deploy key directory
+      ansible.builtin.file:
+        path: /etc/ansible/keys
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Install the read-only deploy private key
+      ansible.builtin.copy:
+        src: "{{ deploy_key_path }}"
+        dest: /etc/ansible/keys/deploy_key
+        owner: root
+        group: root
+        mode: "0600"
+  roles:
+    - base
+    - notify
+    - btrfs
+    - secrets
+    - hardening
+    - tailscale
+    - convergence

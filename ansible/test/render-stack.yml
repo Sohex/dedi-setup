@@ -1,0 +1,123 @@
+---
+# Render one stack's templates (quadlet/*, config/**/*.j2, systemd/*.j2) into a throwaway
+# dir, with the same var files dedi uses, to smoke-test that they render. Used by Rung 1
+# (scripts/validate-stack.sh). NOT a converge: nothing is installed, started, or secured.
+# Vars (pass with -e):
+#   _render_stack  stack name (e.g. dns). Namespaced to avoid clashing with template-local
+#                  loop vars named `stack`/`container`/`device`/`mode`.
+#   _render_dest   destination dir for rendered files (created if absent).
+- name: Render a stack's templates
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../inventory/group_vars/all.yml
+    - ../inventory/host_vars/dedi.yml
+  vars:
+    _stack_root: "{{ playbook_dir }}/../../stacks/{{ _render_stack }}"
+    _quadlet_root: "{{ _stack_root }}/quadlet"
+    _config_root: "{{ _stack_root }}/config"
+    _systemd_root: "{{ _stack_root }}/systemd"
+  tasks:
+    - name: Assert inputs
+      ansible.builtin.assert:
+        that:
+          - _render_stack is defined and _render_stack | length > 0
+          - _render_dest is defined and _render_dest | length > 0
+        fail_msg: "pass -e _render_stack=<name> -e _render_dest=<dir>"
+
+    - name: Stat template roots
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ _quadlet_root }}"
+        - "{{ _config_root }}"
+        - "{{ _systemd_root }}"
+      register: _template_roots
+
+    - name: Create output tree
+      ansible.builtin.file:
+        path: "{{ _render_dest }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - quadlet
+        - config
+        - systemd
+
+    - name: Find quadlet units
+      ansible.builtin.find:
+        paths: "{{ _quadlet_root }}"
+        file_type: file
+      register: _quadlets
+      when: _template_roots.results[0].stat.exists
+
+    - name: Render quadlet units
+      ansible.builtin.template:
+        src: "{{ item.path }}"
+        dest: "{{ _render_dest }}/quadlet/{{ item.path | basename }}"
+        mode: "0644"
+      loop: "{{ _quadlets.files | default([]) }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+
+    - name: Find config templates
+      ansible.builtin.find:
+        paths: "{{ _config_root }}"
+        patterns: "*.j2"
+        recurse: true
+      register: _configs
+      when: _template_roots.results[1].stat.exists
+
+    - name: Ensure config output dirs
+      ansible.builtin.file:
+        path: "{{ _render_dest }}/config{{ '/' ~ rel_parent if rel_parent != '.' else '' }}"
+        state: directory
+        mode: "0755"
+      vars:
+        rel_path: >-
+          {{ item.path | regex_replace('^.*?/stacks/' ~ _render_stack ~ '/config/', '')
+          | regex_replace('\.j2$', '') }}
+        rel_parent: "{{ rel_path | dirname }}"
+      loop: "{{ _configs.files | default([]) }}"
+
+    - name: Render config templates (strip .j2, preserve tree)
+      ansible.builtin.template:
+        src: "{{ item.path }}"
+        dest: "{{ _render_dest }}/config/{{ rel_path }}"
+        mode: "0644"
+      vars:
+        rel_path: >-
+          {{ item.path | regex_replace('^.*?/stacks/' ~ _render_stack ~ '/config/', '')
+          | regex_replace('\.j2$', '') }}
+      loop: "{{ _configs.files | default([]) }}"
+      loop_control:
+        label: "{{ rel_path }}"
+
+    - name: Find systemd unit templates
+      ansible.builtin.find:
+        paths: "{{ _systemd_root }}"
+        patterns: "*.j2"
+      register: _systemd
+      when: _template_roots.results[2].stat.exists
+
+    - name: Ensure systemd output dirs
+      ansible.builtin.file:
+        path: "{{ _render_dest }}/systemd{{ '/' ~ rel_parent if rel_parent != '.' else '' }}"
+        state: directory
+        mode: "0755"
+      vars:
+        rel_path: "{{ item.path | basename | regex_replace('\\.j2$', '') }}"
+        rel_parent: "{{ rel_path | dirname }}"
+      loop: "{{ _systemd.files | default([]) }}"
+
+    - name: Render systemd unit templates (strip .j2)
+      ansible.builtin.template:
+        src: "{{ item.path }}"
+        dest: "{{ _render_dest }}/systemd/{{ rel_path }}"
+        mode: "0644"
+      vars:
+        rel_path: "{{ item.path | basename | regex_replace('\\.j2$', '') }}"
+      loop: "{{ _systemd.files | default([]) }}"
+      loop_control:
+        label: "{{ rel_path }}"

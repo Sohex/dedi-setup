@@ -1,0 +1,24 @@
+[Unit]
+Description=vmalert→ntfy bridge
+
+[Container]
+Image={{ observ_alertshim_image }}
+LogDriver=journald
+Network=observ.network
+NetworkAlias=vmalert-ntfy
+EnvironmentFile=/srv/observ/observ.env
+Environment=PORT={{ observ_alertshim_port }}
+Environment=NTFY_BASE=http://{{ observ_private_bind_ip }}:{{ observ_ntfy_port }}
+PublishPort=127.0.0.1:{{ observ_alertshim_port }}:{{ observ_alertshim_port }}/tcp
+# 127.0.0.1 (not localhost): the shim binds IPv4 0.0.0.0; localhost resolves to ::1
+# first inside the container, which nothing listens on → false "unhealthy".
+HealthCmd=wget -qO- http://127.0.0.1:{{ observ_alertshim_port }}/healthz || exit 1
+HealthInterval=30s
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-observ.slice
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,28 @@
+[Unit]
+Description=Personal site (Static Web Server serving the futro-dev CI artifact)
+
+[Container]
+LogDriver=journald
+Image={{ edge_site_image }}
+# --compression-static: serve the build's pre-compressed .br siblings (e.g.
+# index.html.br) directly when the client sends Accept-Encoding: br, instead of
+# the identity file. Caddy forwards Accept-Encoding upstream and skips re-encoding
+# a response that already carries Content-Encoding, so the .br passes through.
+Exec=--root /var/www/site --port {{ edge_site_port }} --compression-static=true
+Network=edge.network
+NetworkAlias=site
+# The CI artifact IS the deployed unit: image-mounted, resolved at container start
+# (deploys = pull + restart this container only — spec §3). The image filesystem
+# is /site/** so the docroot lands at /var/www/site.
+Mount=type=image,source={{ cicd_zot_domain }}/futro-dev:latest,destination=/var/www
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+# Until the first successful pull (clean box: edge converges before Zot exists),
+# container creation fails on the absent mount image — pace the retries.
+RestartSec=10
+Slice=stack-edge.slice
+
+[Install]
+WantedBy=default.target

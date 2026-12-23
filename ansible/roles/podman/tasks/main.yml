@@ -1,0 +1,108 @@
+---
+- name: Install podman + rootless deps
+  ansible.builtin.apt:
+    name: "{{ podman_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Shared media group
+  ansible.builtin.group:
+    name: "{{ podman_media_group }}"
+    gid: "{{ podman_media_gid }}"
+
+- name: Shared caddylog group
+  ansible.builtin.group:
+    name: "{{ podman_caddylog_group }}"
+    gid: "{{ podman_caddylog_gid }}"
+
+- name: Add admin users to shared media group
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: "{{ podman_media_group }}"
+    append: true
+  loop: "{{ podman_media_admin_users }}"
+
+- name: Mount @containers subvolume
+  ansible.posix.mount:
+    path: "{{ podman_containers_subvol_mount }}"
+    src: "{{ ansible_facts['mounts'] | selectattr('mount', 'equalto', '/') | map(attribute='device') | first }}"
+    fstype: btrfs
+    opts: "subvol=@containers,noatime,compress=zstd:1"
+    state: mounted
+
+- name: Load Docker Hub registry token
+  community.sops.load_vars:
+    file: "{{ dockerhub_secrets_file }}"
+    name: podman_dockerhub
+    expressions: ignore
+  no_log: true
+
+- name: Load ntfy credentials for per-user failure notifier
+  community.sops.load_vars:
+    file: "{{ observ_secrets_file }}"
+    name: podman_notify_ntfy
+    expressions: ignore
+  no_log: true
+
+# The converge-test VM has no real registry credentials (its DOCKER_HUB_TOKEN is fake),
+# so mirror pulls through the real host's authenticated zot pull-through cache instead.
+# If the mirror is unreachable podman falls back to the primary registry (anonymous).
+- name: Mirror registries via the host zot cache (converge-test VM only)
+  ansible.builtin.copy:
+    dest: /etc/containers/registries.conf.d/50-test-zot-mirror.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [[registry]]
+      prefix = "docker.io"
+      location = "docker.io"
+      [[registry.mirror]]
+      location = "{{ test_vm_registry_mirror }}/dockerhub"
+      insecure = true
+
+      [[registry]]
+      prefix = "ghcr.io"
+      location = "ghcr.io"
+      [[registry.mirror]]
+      location = "{{ test_vm_registry_mirror }}/ghcr"
+      insecure = true
+
+      [[registry]]
+      prefix = "lscr.io"
+      location = "lscr.io"
+      [[registry.mirror]]
+      location = "{{ test_vm_registry_mirror }}/lscr"
+      insecure = true
+  when: target_is_test_vm | default(false) | bool
+
+- name: Create each stack user
+  ansible.builtin.include_tasks: stack_user.yml
+  loop: "{{ podman_users }}"
+  loop_control:
+    loop_var: podman_user
+    label: "{{ podman_user.name }}"
+
+- name: Mount @data subvolume at /data
+  ansible.posix.mount:
+    # The /data span is its OWN btrfs (LABEL=data, across sdaN+sdbN) — NOT the OS array.
+    # Address it by label: deriving src from the device of `/` resolves to /dev/mdN (the OS
+    # mirror), and `state: mounted` then bakes that wrong device into fstab, so /data fails
+    # to auto-mount on the next boot (the @data subvol isn't on the OS array).
+    path: /data
+    src: "LABEL=data"
+    fstype: btrfs
+    opts: "subvol=@data,noatime,compress=zstd:1,nofail"
+    state: mounted
+
+- name: Create shared media data tree
+  ansible.builtin.file:
+    path: "{{ data_dir }}/{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ podman_media_group }}"
+    mode: "02775"
+  loop: "{{ data_subdirs }}"
+  loop_control:
+    label: "{{ data_dir }}/{{ item.path }} ({{ item.owner }})"

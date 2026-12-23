@@ -1,0 +1,137 @@
+---
+# Caller loops this with loop_var `podman_user` (one entry from podman_users).
+- name: "User {{ podman_user.name }}"
+  ansible.builtin.user:
+    name: "{{ podman_user.name }}"
+    uid: "{{ podman_user.uid }}"
+    shell: /usr/sbin/nologin
+    create_home: true
+    home: "/home/{{ podman_user.name }}"
+
+- name: "Subuid for {{ podman_user.name }}"
+  ansible.builtin.lineinfile:
+    path: /etc/subuid
+    regexp: "^{{ podman_user.name }}:"
+    line: "{{ podman_user.name }}:{{ podman_user.subuid_start }}:{{ podman_subuid_count }}"
+    create: true
+    mode: "0644"
+
+- name: "Subgid for {{ podman_user.name }}"
+  ansible.builtin.lineinfile:
+    path: /etc/subgid
+    regexp: "^{{ podman_user.name }}:"
+    line: "{{ podman_user.name }}:{{ podman_user.subuid_start }}:{{ podman_subuid_count }}"
+    create: true
+    mode: "0644"
+
+- name: "Enable linger for {{ podman_user.name }}"
+  ansible.builtin.command: "loginctl enable-linger {{ podman_user.name }}"
+  args:
+    creates: "/var/lib/systemd/linger/{{ podman_user.name }}"
+
+- name: "Graphroot dir on @containers for {{ podman_user.name }}"
+  ansible.builtin.file:
+    path: "{{ podman_containers_subvol_mount }}/{{ podman_user.name }}/storage"
+    state: directory
+    owner: "{{ podman_user.name }}"
+    group: "{{ podman_user.name }}"
+    mode: "0710"
+
+- name: "Containers config dir for {{ podman_user.name }}"
+  ansible.builtin.file:
+    path: "/home/{{ podman_user.name }}/.config/containers"
+    state: directory
+    owner: "{{ podman_user.name }}"
+    group: "{{ podman_user.name }}"
+    mode: "0700"
+
+- name: "Storage.conf for {{ podman_user.name }}"
+  ansible.builtin.template:
+    src: storage.conf.j2
+    dest: "/home/{{ podman_user.name }}/.config/containers/storage.conf"
+    owner: "{{ podman_user.name }}"
+    group: "{{ podman_user.name }}"
+    mode: "0600"
+
+- name: "Per-user ntfy creds for {{ podman_user.name }}"
+  ansible.builtin.copy:
+    dest: "/home/{{ podman_user.name }}/.config/notify-ntfy.env"
+    owner: "{{ podman_user.name }}"
+    group: "{{ podman_user.name }}"
+    mode: "0600"
+    content: |
+      NTFY_URL={{ ntfy_url }}
+      NTFY_TOPIC={{ podman_notify_ntfy.NTFY_TOPIC }}
+      NTFY_TOKEN={{ podman_notify_ntfy.NTFY_TOKEN }}
+  no_log: true
+
+- name: "Per-user notify script for {{ podman_user.name }}"
+  ansible.builtin.template:
+    src: notify-ntfy-user.sh.j2
+    dest: "/home/{{ podman_user.name }}/.config/notify-ntfy-user.sh"
+    owner: "{{ podman_user.name }}"
+    group: "{{ podman_user.name }}"
+    mode: "0755"
+
+- name: "User systemd dir for {{ podman_user.name }}"
+  ansible.builtin.file:
+    path: "/home/{{ podman_user.name }}/.config/systemd/user"
+    state: directory
+    owner: "{{ podman_user.name }}"
+    group: "{{ podman_user.name }}"
+    mode: "0700"
+
+- name: "Per-user notify-fail@ unit for {{ podman_user.name }}"
+  ansible.builtin.template:
+    src: notify-fail-user.service.j2
+    dest: "/home/{{ podman_user.name }}/.config/systemd/user/notify-fail@.service"
+    owner: "{{ podman_user.name }}"
+    group: "{{ podman_user.name }}"
+    mode: "0644"
+
+# Skipped on the converge-test VM: its DOCKER_HUB_TOKEN is a throwaway fake, and a
+# wrong credential makes docker.io reject pulls outright — anonymous works fine there.
+- name: "Docker Hub registry auth for {{ podman_user.name }}"
+  ansible.builtin.copy:
+    dest: "/home/{{ podman_user.name }}/.config/containers/auth.json"
+    owner: "{{ podman_user.name }}"
+    group: "{{ podman_user.name }}"
+    mode: "0600"
+    content: |
+      {
+        "auths": {
+          "docker.io": {
+            "auth": "{{ (dockerhub_username ~ ':' ~ podman_dockerhub.DOCKER_HUB_TOKEN) | b64encode }}"
+          }
+        }
+      }
+  no_log: true
+  when: not (target_is_test_vm | default(false) | bool)
+
+- name: "Join media-pipeline users to {{ podman_media_group }}"
+  ansible.builtin.user:
+    name: "{{ podman_user.name }}"
+    groups: "{{ podman_media_group }}"
+    append: true
+  when: podman_user.name in podman_media_pipeline_users
+
+- name: "Join extra groups for {{ podman_user.name }}"
+  ansible.builtin.user:
+    name: "{{ podman_user.name }}"
+    groups: "{{ podman_user.extra_groups | join(',') }}"
+    append: true
+  when: podman_user.extra_groups | default([]) | length > 0
+
+# Quadlets are USER units; user managers read /etc/systemd/user, never
+# /etc/systemd/system — the old dest made every cap silently inert.
+- name: "Resource slice for {{ podman_user.name }}"
+  ansible.builtin.template:
+    src: stack.slice.j2
+    dest: "/etc/systemd/user/stack-{{ podman_user.name }}.slice"
+    mode: "0644"
+
+- name: "Remove inert system-scope slice for {{ podman_user.name }}"
+  ansible.builtin.file:
+    path: "/etc/systemd/system/stack-{{ podman_user.name }}.slice"
+    state: absent
+  notify: Reload systemd

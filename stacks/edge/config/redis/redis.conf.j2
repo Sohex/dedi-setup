@@ -1,0 +1,9 @@
+# Bound to 0.0.0.0 with protected-mode off intentionally: Redis is attached only to
+# the isolated internal edge.network Podman bridge with no host-published ports.
+bind 0.0.0.0
+port 6379
+protected-mode no
+save ""
+appendonly no
+maxmemory 128mb
+maxmemory-policy allkeys-lru

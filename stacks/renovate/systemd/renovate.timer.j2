@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Renovate on a schedule
+
+[Timer]
+OnCalendar={{ renovate_schedule }}
+RandomizedDelaySec=900
+Persistent=true
+
+[Install]
+WantedBy=timers.target

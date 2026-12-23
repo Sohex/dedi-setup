@@ -1,0 +1,5 @@
+FROM docker.io/python:3.14-alpine@sha256:5a824eb82cc75361f98611f3cfc5091ea33f10a6ccea4d4ebdabbc523b9a1614
+RUN addgroup -g 3008 app && adduser -u 3008 -G app -D app
+COPY app.py /app/app.py
+USER app
+ENTRYPOINT ["python3", "/app/app.py"]

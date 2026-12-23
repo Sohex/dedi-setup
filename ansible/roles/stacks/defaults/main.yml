@@ -1,0 +1,22 @@
+---
+# Caller passes `stacks_stack`, e.g.:
+#   stacks_stack:
+#     name: dns
+#     user: dns
+#     uid: 3002
+#     secrets: ""            # path to a *.sops.yaml, or "" for none
+#     sysctl: {}             # optional per-stack sysctls, e.g. {net.ipv4.ip_unprivileged_port_start: 53}
+#     state_dirs: []         # dirs (relative to /srv/<name>) to create as <user>:<user> 0750.
+#                            # An entry is a string, or {path: <rel>, mode: <octal>} to override
+#                            # the mode (e.g. 02770 setgid+group-writable to share with the group).
+#     nodatacow_dirs: []     # optional; dirs (relative to /srv/<name>, must also be in state_dirs)
+#                            # to chattr +C for btrfs nodatacow before any unit starts
+#     container_owned_dirs: []   # optional; dirs (relative to /srv/<name>, must also be in
+#                                # state_dirs) whose contents a privilege-dropping container
+#                                # entrypoint owns as a MAPPED subuid. Each entry:
+#                                #   { path: <rel>, container_uid: <int>, container_gid: <int> }
+#                                # Re-owned to subuid_start + container_uid - 1 (idempotent),
+#                                # so the converge stops reverting the entrypoint's chown.
+stacks_quadlet_dir: "/home/{{ stacks_stack.user }}/.config/containers/systemd"
+stacks_state_dir: "/srv/{{ stacks_stack.name }}"
+stacks_runtime_dir: "/run/user/{{ stacks_stack.uid }}"

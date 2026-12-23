@@ -1,0 +1,20 @@
+[Unit]
+Description=Edge Redis
+After=network-online.target
+
+[Container]
+LogDriver=journald
+Image={{ edge_redis_image }}
+Network=edge.network
+NetworkAlias=redis
+Volume=/srv/edge/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro,Z
+Exec=redis-server /usr/local/etc/redis/redis.conf
+HealthCmd=redis-cli ping
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-edge.slice
+
+[Install]
+WantedBy=default.target

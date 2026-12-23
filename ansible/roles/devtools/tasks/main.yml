@@ -1,0 +1,295 @@
+---
+- name: Install development tools
+  ansible.builtin.apt:
+    name: "{{ devtools_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Add dev user to supplementary groups
+  ansible.builtin.user:
+    name: "{{ devtools_user }}"
+    groups: "{{ devtools_user_groups }}"
+    append: true
+
+- name: Ensure sops install directory exists
+  ansible.builtin.file:
+    path: "{{ devtools_sops_install_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Read installed sops version
+  ansible.builtin.command: "{{ devtools_sops_install_dir }}/sops --version"
+  register: devtools_sops_installed_version
+  changed_when: false
+  failed_when: false
+
+- name: Install sops from pinned GitHub release
+  when: >-
+    devtools_sops_installed_version.stdout
+    is not search('^sops ' ~ devtools_sops_version ~ '($|\n| )')
+  block:
+    - name: Download sops release binary
+      ansible.builtin.get_url:
+        url: >-
+          https://github.com/getsops/sops/releases/download/v{{ devtools_sops_version
+          }}/sops-v{{ devtools_sops_version }}.linux.amd64
+        dest: "{{ devtools_sops_install_dir }}/sops"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Verify installed sops version
+      ansible.builtin.command: "{{ devtools_sops_install_dir }}/sops --version"
+      register: devtools_sops_verify
+      changed_when: false
+      failed_when: >-
+        devtools_sops_verify.stdout
+        is not search('^sops ' ~ devtools_sops_version ~ '($|\n| )')
+
+- name: Ensure uv install directory exists
+  ansible.builtin.file:
+    path: "{{ devtools_uv_install_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Read installed uv version
+  ansible.builtin.command: "{{ devtools_uv_install_dir }}/uv --version"
+  register: devtools_uv_installed_version
+  changed_when: false
+  failed_when: false
+
+- name: Install uv from pinned GitHub release
+  when: devtools_uv_installed_version.stdout is not search('^uv ' ~ devtools_uv_version ~ '($| )')
+  vars:
+    devtools_uv_archive_path: "/tmp/uv-{{ devtools_uv_version }}-x86_64-unknown-linux-gnu.tar.gz"
+    devtools_uv_extract_dir: "/tmp/uv-{{ devtools_uv_version }}-x86_64-unknown-linux-gnu"
+    devtools_uv_release_dir: "{{ devtools_uv_extract_dir }}/uv-x86_64-unknown-linux-gnu"
+  block:
+    - name: Download uv release archive
+      ansible.builtin.get_url:
+        url: >-
+          https://github.com/astral-sh/uv/releases/download/{{ devtools_uv_version }}/uv-x86_64-unknown-linux-gnu.tar.gz
+        dest: "{{ devtools_uv_archive_path }}"
+        mode: "0644"
+
+    - name: Reset uv release extract directory
+      ansible.builtin.file:
+        path: "{{ devtools_uv_extract_dir }}"
+        state: absent
+
+    - name: Create uv release extract directory
+      ansible.builtin.file:
+        path: "{{ devtools_uv_extract_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Extract uv release archive
+      ansible.builtin.unarchive:
+        src: "{{ devtools_uv_archive_path }}"
+        dest: "{{ devtools_uv_extract_dir }}"
+        remote_src: true
+
+    - name: Install uv binaries
+      ansible.builtin.copy:
+        src: "{{ devtools_uv_release_dir }}/{{ item }}"
+        dest: "{{ devtools_uv_install_dir }}/{{ item }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - uv
+        - uvx
+
+    - name: Remove uv release archive
+      ansible.builtin.file:
+        path: "{{ devtools_uv_archive_path }}"
+        state: absent
+
+    - name: Remove uv release extract directory
+      ansible.builtin.file:
+        path: "{{ devtools_uv_extract_dir }}"
+        state: absent
+
+- name: Verify uv is available to the development user
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/env
+      - bash
+      - -lc
+      - command -v uv
+  become: true
+  become_user: "{{ devtools_user }}"
+  changed_when: false
+
+- name: Create human git workspace parent
+  ansible.builtin.file:
+    path: "{{ devtools_git_dir }}"
+    state: directory
+    owner: "{{ devtools_user }}"
+    group: "{{ devtools_group }}"
+    mode: "0755"
+
+- name: List installed Rust toolchains
+  ansible.builtin.command: rustup toolchain list
+  become: true
+  become_user: "{{ devtools_user }}"
+  register: devtools_rust_toolchains
+  changed_when: false
+
+- name: Install Rust stable toolchain
+  ansible.builtin.command: rustup toolchain install stable
+  become: true
+  become_user: "{{ devtools_user }}"
+  changed_when: true
+  when: "'stable-' not in devtools_rust_toolchains.stdout"
+
+- name: Install Rust nightly toolchain
+  ansible.builtin.command: rustup toolchain install nightly
+  become: true
+  become_user: "{{ devtools_user }}"
+  changed_when: true
+  when: "'nightly-' not in devtools_rust_toolchains.stdout"
+
+- name: Read Rust default toolchain
+  ansible.builtin.command: rustup default
+  become: true
+  become_user: "{{ devtools_user }}"
+  register: devtools_rust_default
+  changed_when: false
+  failed_when: false
+
+- name: Set Rust stable as default toolchain
+  ansible.builtin.command: rustup default stable
+  become: true
+  become_user: "{{ devtools_user }}"
+  changed_when: true
+  when: devtools_rust_default.stdout is not search('^stable')
+
+- name: Read installed age-plugin-yubikey version
+  ansible.builtin.command: >-
+    {{ devtools_age_plugin_yubikey_install_dir }}/age-plugin-yubikey --version
+  register: devtools_age_plugin_yubikey_installed_version
+  changed_when: false
+  failed_when: false
+
+- name: Install age-plugin-yubikey from crates.io
+  when: >-
+    devtools_age_plugin_yubikey_installed_version.stdout
+    is not search('^age-plugin-yubikey ' ~ devtools_age_plugin_yubikey_version ~ '($|\n| )')
+  block:
+    - name: Install age-plugin-yubikey with cargo
+      ansible.builtin.command:
+        argv:
+          - rustup
+          - run
+          - stable
+          - cargo
+          - install
+          - age-plugin-yubikey
+          - --version
+          - "{{ devtools_age_plugin_yubikey_version }}"
+          - --locked
+          - --force
+      become: true
+      become_user: "{{ devtools_user }}"
+      changed_when: true
+
+    - name: Install age-plugin-yubikey into shared PATH
+      ansible.builtin.copy:
+        src: "/home/{{ devtools_user }}/.cargo/bin/age-plugin-yubikey"
+        dest: "{{ devtools_age_plugin_yubikey_install_dir }}/age-plugin-yubikey"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Verify installed age-plugin-yubikey version
+      ansible.builtin.command: >-
+        {{ devtools_age_plugin_yubikey_install_dir }}/age-plugin-yubikey --version
+      register: devtools_age_plugin_yubikey_verify
+      changed_when: false
+      failed_when: >-
+        devtools_age_plugin_yubikey_verify.stdout
+        is not search('^age-plugin-yubikey ' ~ devtools_age_plugin_yubikey_version ~ '($|\n| )')
+
+- name: Read installed cargo-fuzz version
+  ansible.builtin.command:
+    argv:
+      - rustup
+      - run
+      - stable
+      - cargo
+      - fuzz
+      - --version
+  become: true
+  become_user: "{{ devtools_user }}"
+  register: devtools_cargo_fuzz_installed_version
+  changed_when: false
+  failed_when: false
+
+# cargo-fuzz lives in {{ devtools_user }}'s ~/.cargo/bin (already on their PATH);
+# unlike age-plugin-yubikey it's an interactive dev tool, so it is not copied to shared PATH.
+- name: Install cargo-fuzz from crates.io
+  ansible.builtin.command:
+    argv:
+      - rustup
+      - run
+      - stable
+      - cargo
+      - install
+      - cargo-fuzz
+      - --version
+      - "{{ devtools_cargo_fuzz_version }}"
+      - --locked
+      - --force
+  become: true
+  become_user: "{{ devtools_user }}"
+  changed_when: true
+  when: >-
+    devtools_cargo_fuzz_installed_version.stdout
+    is not search('^cargo-fuzz ' ~ devtools_cargo_fuzz_version ~ '($|\n| )')
+
+- name: Read installed cargo-mutants version
+  ansible.builtin.command:
+    argv:
+      - rustup
+      - run
+      - stable
+      - cargo
+      - mutants
+      - --version
+  become: true
+  become_user: "{{ devtools_user }}"
+  register: devtools_cargo_mutants_installed_version
+  changed_when: false
+  failed_when: false
+
+# cargo-mutants lives in {{ devtools_user }}'s ~/.cargo/bin (already on their PATH);
+# an interactive dev tool, so it is not copied to shared PATH (matches cargo-fuzz).
+- name: Install cargo-mutants from crates.io
+  ansible.builtin.command:
+    argv:
+      - rustup
+      - run
+      - stable
+      - cargo
+      - install
+      - cargo-mutants
+      - --version
+      - "{{ devtools_cargo_mutants_version }}"
+      - --locked
+      - --force
+  become: true
+  become_user: "{{ devtools_user }}"
+  changed_when: true
+  when: >-
+    devtools_cargo_mutants_installed_version.stdout
+    is not search('^cargo-mutants ' ~ devtools_cargo_mutants_version ~ '($|\n| )')

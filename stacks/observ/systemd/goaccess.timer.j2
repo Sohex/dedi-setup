@@ -1,0 +1,10 @@
+[Unit]
+Description=Regenerate the futro.dev GoAccess report on a schedule
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

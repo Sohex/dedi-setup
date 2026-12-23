@@ -1,0 +1,12 @@
+[global]
+server_name = "{{ public_domain }}"
+database_path = "/var/lib/continuwuity"
+port = {{ matrix_port }}
+address = "0.0.0.0"
+allow_registration = {{ matrix_allow_registration | default(false) | bool | lower }}
+allow_federation = true
+allow_public_room_directory_over_federation = false
+
+[global.well_known]
+client = "https://{{ matrix_domain }}"
+server = "{{ matrix_domain }}:443"

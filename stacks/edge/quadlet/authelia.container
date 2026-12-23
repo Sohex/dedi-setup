@@ -1,0 +1,23 @@
+[Unit]
+Description=Authelia
+After=redis.service lldap.service
+
+[Container]
+LogDriver=journald
+Image={{ edge_authelia_image }}
+Network=edge.network
+NetworkAlias=authelia
+EnvironmentFile=/srv/edge/edge.env
+Volume=/srv/edge/authelia:/config:Z
+Environment=X_AUTHELIA_HEALTHCHECK=1
+Environment=X_AUTHELIA_CONFIG_FILTERS=template
+HealthCmd=/app/healthcheck.sh
+HealthInterval=30s
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-edge.slice
+
+[Install]
+WantedBy=default.target

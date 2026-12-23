@@ -1,0 +1,14 @@
+kind: GlobalDatasource
+metadata:
+  name: victoriametrics
+spec:
+  default: true
+  plugin:
+    kind: PrometheusDatasource
+    spec:
+      # proxy (not directUrl): the browser can't resolve the container alias
+      # `victoriametrics`, so the Perses server (on observ.network) proxies queries.
+      proxy:
+        kind: HTTPProxy
+        spec:
+          url: http://victoriametrics:{{ observ_vm_port }}

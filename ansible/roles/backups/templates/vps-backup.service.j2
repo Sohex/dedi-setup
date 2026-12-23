@@ -1,0 +1,10 @@
+[Unit]
+Description=Consistent restic backup of /srv to Wasabi
+
+[Service]
+Type=oneshot
+# A full /srv dump + btrfs snapshot + restic backup/prune to Wasabi can run for many minutes;
+# the default 90s start-timeout would SIGTERM it mid-run and fire a spurious OnFailure alert.
+TimeoutStartSec=infinity
+ExecStart=/usr/local/sbin/vps-backup
+OnFailure=notify-fail@%n.service

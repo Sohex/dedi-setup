@@ -1,0 +1,37 @@
+---
+- name: Load ntfy credentials
+  community.sops.load_vars:
+    file: "{{ observ_secrets_file }}"
+    name: notify_ntfy_secrets
+    expressions: ignore
+  no_log: true
+
+- name: Install notify-ntfy credentials env (root-only)
+  ansible.builtin.copy:
+    dest: /etc/notify-ntfy.env
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      NTFY_URL={{ ntfy_url }}
+      NTFY_TOPIC={{ notify_ntfy_secrets.NTFY_TOPIC }}
+      NTFY_TOKEN={{ notify_ntfy_secrets.NTFY_TOKEN }}
+  no_log: true
+
+- name: Install notify-ntfy
+  ansible.builtin.template:
+    src: notify-ntfy.j2
+    dest: /usr/local/sbin/notify-ntfy
+    mode: "0755"
+
+- name: Install notify-fail@ template unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/notify-fail@.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Notify ntfy that %i failed
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/notify-ntfy "FAILED: %i" high
+  notify: Reload systemd

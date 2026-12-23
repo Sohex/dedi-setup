@@ -1,0 +1,8 @@
+# Managed by Ansible (podman role). User-scoped failure notifier for rootless stack units.
+# Referenced by stack units' OnFailure=notify-fail@%n.service drop-in (stacks role).
+[Unit]
+Description=Notify ntfy that %i failed (user)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.config/notify-ntfy-user.sh "FAILED: %i" high

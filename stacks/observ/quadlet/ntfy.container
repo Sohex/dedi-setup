@@ -1,0 +1,25 @@
+[Unit]
+Description=ntfy (self-hosted push sink)
+
+[Container]
+Image={{ observ_ntfy_image }}
+LogDriver=journald
+Exec=serve --config /etc/ntfy/server.yml
+Volume=/srv/observ/ntfy/server.yml:/etc/ntfy/server.yml:ro,Z
+Volume=/srv/observ/ntfy/lib:/var/lib/ntfy:Z
+PublishPort={{ observ_private_bind_ip }}:{{ observ_ntfy_port }}:{{ observ_ntfy_port }}/tcp
+{% if observ_private_bind_ip != '127.0.0.1' %}
+# Host notify-ntfy POSTs to loopback; on dedi the bind IP is the tailnet address, so add an
+# explicit loopback publish. In the test VM the bind IP is already 127.0.0.1 (this would dup-bind).
+PublishPort=127.0.0.1:{{ observ_ntfy_port }}:{{ observ_ntfy_port }}/tcp
+{% endif %}
+HealthCmd=wget -qO- http://localhost:{{ observ_ntfy_port }}/v1/health || exit 1
+HealthInterval=30s
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+Slice=stack-observ.slice
+
+[Install]
+WantedBy=default.target

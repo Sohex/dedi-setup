@@ -1,0 +1,66 @@
+---
+- name: Install btrfs-snap
+  ansible.builtin.copy:
+    src: btrfs-snap
+    dest: /usr/local/sbin/btrfs-snap
+    mode: "0755"
+
+- name: Install btrfs-scrub-all helper
+  ansible.builtin.template:
+    src: btrfs-scrub-all.sh.j2
+    dest: /usr/local/sbin/btrfs-scrub-all
+    mode: "0755"
+
+- name: Install snapshot + scrub units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - btrfs-snap.service
+    - btrfs-snap.timer
+    - btrfs-scrub.service
+    - btrfs-scrub.timer
+  notify: Reload systemd
+
+- name: Enable scheduled-snapshot timer
+  ansible.builtin.systemd:
+    name: btrfs-snap.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Run one scheduled snapshot now (so a rollback target exists immediately)
+  ansible.builtin.command: /usr/local/sbin/btrfs-snap scheduled {{ snapshot_keep_scheduled }}
+  args:
+    creates: /run/btrfs-snap.bootstrapped
+  register: btrfs_firstsnap
+  notify: Mark first snapshot taken
+
+- name: Enable weekly scrub timer
+  ansible.builtin.systemd:
+    name: btrfs-scrub.timer
+    enabled: true
+    state: started
+
+- name: Install mdadm-notify PROGRAM
+  ansible.builtin.template:
+    src: mdadm-notify.j2
+    dest: /usr/local/sbin/mdadm-notify
+    mode: "0755"
+
+- name: Point mdadm --monitor at the ntfy notifier
+  ansible.builtin.lineinfile:
+    path: /etc/mdadm/mdadm.conf
+    regexp: '^PROGRAM '
+    line: "PROGRAM /usr/local/sbin/mdadm-notify"
+    create: true
+    mode: "0644"
+  when: ansible_facts.devices is defined
+
+- name: Enable mdmonitor (no-op if there is no array, e.g. the converge-test VM)
+  ansible.builtin.systemd:
+    name: mdmonitor.service
+    enabled: true
+    state: started
+  failed_when: false

@@ -1,0 +1,68 @@
+{
+  "distSpecVersion": "1.1.0",
+  "storage": {
+    "rootDirectory": "/var/lib/registry",
+    "dedupe": true,
+    "gc": true,
+    "retention": {
+      "dryRun": false,
+      "delay": "24h",
+      "policies": [
+        {
+          "repositories": ["dockerhub/**", "ghcr/**", "lscr/**"],
+          "deleteReferrers": true,
+          "deleteUntagged": true,
+          "keepTags": [
+            {
+              "pulledWithin": "720h",
+              "pushedWithin": "720h"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "http": {
+    "address": "0.0.0.0",
+    "port": "5000",
+    "compat": ["docker2s2"]
+  },
+  "log": {
+    "level": "info"
+  },
+  "extensions": {
+    "search": {
+      "enable": true
+    },
+    "ui": {
+      "enable": true
+    },
+    "sync": {
+      "enable": true,
+      "credentialsFile": "/etc/zot/credentials.json",
+      "registries": [
+        {
+          "urls": ["https://registry-1.docker.io"],
+          "onDemand": true,
+          "tlsVerify": true,
+          "preserveDigest": true,
+          "content": [{ "prefix": "**", "destination": "/dockerhub" }]
+        },
+        {
+          "urls": ["https://ghcr.io"],
+          "onDemand": true,
+          "tlsVerify": true,
+          "preserveDigest": true,
+          "content": [{ "prefix": "**", "destination": "/ghcr" }]
+        },
+        {
+          "urls": ["https://lscr.io"],
+          "onDemand": true,
+          "tlsVerify": true,
+          "preserveDigest": true,
+          "content": [{ "prefix": "**", "destination": "/lscr" }]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+---
+- name: Restart sshd
+  ansible.builtin.systemd:
+    name: ssh
+    state: restarted
+
+- name: Apply nftables guarded
+  ansible.builtin.command: /usr/local/sbin/nft-apply-guarded /etc/nftables.conf.candidate
+  changed_when: true
+
+- name: Restart CrowdSec
+  ansible.builtin.systemd_service:
+    name: crowdsec
+    state: restarted

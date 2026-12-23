@@ -1,0 +1,7 @@
+[Unit]
+Description=Scheduled read-only btrfs snapshot of @ and @srv
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/btrfs-snap scheduled {{ snapshot_keep_scheduled }}
+OnFailure=notify-fail@%n.service

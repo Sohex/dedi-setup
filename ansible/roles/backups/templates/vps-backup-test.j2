@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Managed by Ansible (backups role). Automated restore drill — proves backups are restorable.
+set -euo pipefail
+
+# The backups env file already exports every alias: AUTORESTIC_WASABI_* (restic via autorestic) and
+# LITESTREAM_* (the drill below). `set -a` propagates them to child processes.
+set -a
+# shellcheck disable=SC1090
+source "{{ backups_env_file }}"
+set +a
+
+CONF="{{ backups_autorestic_config }}"
+SCRATCH="{{ backups_scratch_dir }}"
+fail=0
+
+cleanup() { rm -rf "$SCRATCH"; }
+trap cleanup EXIT
+
+rm -rf "$SCRATCH"; mkdir -p "$SCRATCH/restic" "$SCRATCH/litestream"
+
+# 1. restic restore (latest) of the /srv repo.
+autorestic -c "$CONF" exec -b wasabi -- restore latest --target "$SCRATCH/restic"
+
+# 2. Assert the Vaultwarden dump opens cleanly.
+vw_dump="$(find "$SCRATCH/restic" -name vaultwarden.sqlite3 -print -quit)"
+if [ -z "$vw_dump" ] || [ "$(sqlite3 "$vw_dump" 'PRAGMA integrity_check;')" != "ok" ]; then
+  echo "restic restore: vaultwarden dump missing or corrupt" >&2; fail=1
+fi
+
+# 3. Independently drill the Litestream replica. Drive it from the SAME rendered config that the
+#    sidecar uses, because that config carries the Wasabi `endpoint:` — a bare `s3://bucket/path`
+#    URL would have no endpoint/region (Litestream only auto-detects real AWS) and fail. The
+#    config's dbs[].path (/data/db.sqlite3) identifies which replica to pull.
+podman run --rm \
+  -e LITESTREAM_ACCESS_KEY_ID -e LITESTREAM_SECRET_ACCESS_KEY \
+  -v "/srv/vault/litestream.yml:/etc/litestream.yml:ro,Z" \
+  -v "$SCRATCH/litestream:/out:Z" \
+  {{ vault_litestream_image }} restore \
+  -config /etc/litestream.yml -o /out/db.sqlite3 /data/db.sqlite3 \
+  || { echo "litestream restore failed" >&2; fail=1; }
+if [ -f "$SCRATCH/litestream/db.sqlite3" ] && [ "$(sqlite3 "$SCRATCH/litestream/db.sqlite3" 'PRAGMA integrity_check;')" != "ok" ]; then
+  echo "litestream restore: db corrupt" >&2; fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+  /usr/local/sbin/notify-ntfy "backup-test FAILED on $(hostname)" high
+  exit 1
+fi
+echo "backup-test: all restores verified"
